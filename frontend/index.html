@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ISATS Chấm Công Web — Quản Lý Khảo Nghiệm</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- 1. TOP HEADER & MENU BAR -->
+    <header class="top-header">
+      <div class="header-left">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="3" width="18" height="18" rx="2.5"></rect>
+              <line x1="3" y1="9" x2="21" y2="9"></line>
+              <line x1="3" y1="15" x2="21" y2="15"></line>
+              <line x1="9" y1="3" x2="9" y2="21"></line>
+              <line x1="15" y1="3" x2="15" y2="21"></line>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-title">ISATS Chấm Công Web</span>
+          </div>
+        </div>
+
+        <nav class="menu-bar" id="menu-bar" aria-label="Menu chức năng">
+          <!-- Menu 1: CN Kết quả -->
+          <div class="menu-item" data-menu="cn-ketqua">
+            <button type="button" class="menu-trigger">
+              <span>📊 CN Kết quả</span>
+              <svg class="chev" viewBox="0 0 16 16" width="12" height="12"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </button>
+            <div class="menu-dropdown">
+              <button type="button" class="menu-action" data-action="sync-kq-pc">
+                <span class="ma-ico">🔄</span>
+                <span class="ma-text">Cập nhật KetQua → PhanCong (Sys_KQ_PC)</span>
+              </button>
+              <button type="button" class="menu-action" data-action="fill-ky-bc">
+                <span class="ma-ico">📅</span>
+                <span class="ma-text">Điền Kỳ Báo Cáo (KetQua!BX)</span>
+              </button>
+              <div class="menu-sep"></div>
+              <button type="button" class="menu-action" data-action="open-looker">
+                <span class="ma-ico">📈</span>
+                <span class="ma-text">Mở Báo cáo Tổng hợp (Looker Studio)</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Menu 2: Xuất Báo Tải -->
+          <div class="menu-item" data-menu="bao-tai">
+            <button type="button" class="menu-trigger">
+              <span>📊 Xuất Báo Tải</span>
+              <svg class="chev" viewBox="0 0 16 16" width="12" height="12"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </button>
+            <div class="menu-dropdown">
+              <button type="button" class="menu-action" data-action="workload-analyze">
+                <span class="ma-ico">🔍</span>
+                <span class="ma-text">Phân tích &amp; Bôi màu Báo Tải</span>
+              </button>
+              <button type="button" class="menu-action" data-action="workload-temp-table">
+                <span class="ma-ico">📋</span>
+                <span class="ma-text">Xuất Bảng Tạm (KetQua_TempTable)</span>
+              </button>
+              <button type="button" class="menu-action" data-action="workload-violations">
+                <span class="ma-ico">🚨</span>
+                <span class="ma-text">Xuất Vi Phạm (BaoCao_QuaTai)</span>
+              </button>
+              <div class="menu-sep"></div>
+              <button type="button" class="menu-action" data-action="workload-clear">
+                <span class="ma-ico">🧹</span>
+                <span class="ma-text">Xóa màu cảnh báo</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Menu 3: Báo cáo BC -->
+          <div class="menu-item" data-menu="bao-cao-bc">
+            <button type="button" class="menu-trigger">
+              <span>📊 Báo cáo BC</span>
+              <svg class="chev" viewBox="0 0 16 16" width="12" height="12"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </button>
+            <div class="menu-dropdown">
+              <button type="button" class="menu-action" data-action="open-bc-sidebar">
+                <span class="ma-ico">📄</span>
+                <span class="ma-text">Mở Sidebar Xuất Báo Cáo BC</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Menu 4: NV tiếp nhận -->
+          <div class="menu-item" data-menu="nv-tiep-nhan">
+            <button type="button" class="menu-trigger">
+              <span>👥 NV tiếp nhận</span>
+              <svg class="chev" viewBox="0 0 16 16" width="12" height="12"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </button>
+            <div class="menu-dropdown">
+              <button type="button" class="menu-action" data-action="open-nv-modal">
+                <span class="ma-ico">📥</span>
+                <span class="ma-text">Mở Popup Xuất Excel NV Tiếp Nhận</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Menu 5: Cấu hình Sheet -->
+          <div class="menu-item">
+            <button type="button" class="menu-trigger" id="btn-open-settings-menu">
+              <span>⚙️ Cấu hình Sheet</span>
+            </button>
+          </div>
+        </nav>
+      </div>
+
+      <div class="header-right">
+        <button type="button" class="status-pill" id="connection-pill" title="Nhấn để mở Cấu hình kết nối">
+          <span class="status-dot" id="status-dot"></span>
+          <span class="status-label" id="status-label">Đang kết nối...</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- 2. TOOLBAR -->
+    <div class="toolbar">
+      <div class="toolbar-group">
+        <button type="button" class="tb-btn tb-btn-primary" id="btn-add-row" title="Thêm dòng mới vào cuối bảng">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="3" x2="8" y2="13"/><line x1="3" y1="8" x2="13" y2="8"/></svg>
+          <span id="btn-add-row-label">Thêm dòng</span>
+        </button>
+        <button type="button" class="tb-btn tb-btn-danger-ghost" id="btn-delete-row" title="Xóa dòng đang chọn">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2.5 4h11M6 4V2.5h4V4M4.5 4l.7 9.5h5.6l.7-9.5"/></svg>
+          <span>Xóa dòng</span>
+        </button>
+        <div class="tb-sep"></div>
+        <button type="button" class="tb-btn" id="btn-refresh" title="Tải lại dữ liệu mới nhất từ nguồn">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/><polyline points="13.5 2.5 13.5 5.5 10.5 5.5"/></svg>
+          <span>Tải lại</span>
+        </button>
+      </div>
+
+      <div class="toolbar-center">
+        <div class="search-box">
+          <svg class="search-ico" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="4.8"/><line x1="10.8" y1="10.8" x2="14" y2="14"/></svg>
+          <input type="text" id="sheet-search" placeholder="Tìm kiếm trong sheet... (lọc nhanh giữ nguyên số dòng)" autocomplete="off" />
+          <span class="search-count" id="search-count"></span>
+          <button type="button" class="search-clear hidden" id="search-clear" title="Xóa tìm kiếm">✕</button>
+        </div>
+      </div>
+
+      <div class="toolbar-right">
+        <span class="sheet-stats" id="sheet-stats">0 dòng × 0 cột</span>
+        <button type="button" class="tb-btn tb-btn-warning" id="btn-workload-toggle" title="Mở bảng phân tích Báo Tải KetQua">
+          <span>🚨 Báo tải</span>
+          <span class="badge hidden" id="workload-badge">0</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 3. FORMULA BAR -->
+    <div class="formula-bar">
+      <div class="cell-address" id="cell-address" title="Địa chỉ ô đang chọn">—</div>
+      <div class="fx-label" aria-hidden="true">fx</div>
+      <input type="text" class="formula-input" id="formula-input" placeholder="Chọn một ô để xem hoặc chỉnh sửa giá trị (Enter để lưu)..." autocomplete="off" />
+      <div class="formula-hint" id="formula-hint"></div>
+    </div>
+
+    <!-- 4. MAIN SPREADSHEET WORKSPACE -->
+    <main class="workspace">
+      <div class="grid-wrapper" id="grid-wrapper">
+        <div class="grid-loading hidden" id="grid-loading">
+          <div class="spinner"></div>
+          <span id="grid-loading-text">Đang tải dữ liệu sheet...</span>
+        </div>
+        <div class="grid-empty hidden" id="grid-empty">
+          <p>Không có dữ liệu để hiển thị.</p>
+        </div>
+        <div class="grid-scroll" id="grid-scroll" tabindex="0"></div>
+      </div>
+
+      <!-- RIGHT DRAWER: WORKLOAD (BÁO TẢI KETQUA) -->
+      <aside class="right-drawer dark-drawer hidden" id="workload-drawer" aria-label="Báo Tải KetQua">
+        <div class="drawer-header">
+          <div class="drawer-title">
+            <span class="drawer-ico">📊</span>
+            <div>
+              <h3>Báo Tải KetQua</h3>
+              <p class="drawer-sub">Cảnh báo khác tỉnh &amp; quá 4 KN/ngày</p>
+            </div>
+          </div>
+          <button type="button" class="icon-close" id="btn-close-workload" title="Đóng">✕</button>
+        </div>
+        <div class="drawer-body">
+          <div class="wl-summary-grid">
+            <div class="wl-card wl-total">
+              <span class="wl-card-label">Tổng cảnh báo</span>
+              <strong class="wl-card-val" id="wl-total-count">0</strong>
+            </div>
+            <div class="wl-card wl-red">
+              <span class="wl-card-label">Khác tỉnh (Đỏ)</span>
+              <strong class="wl-card-val" id="wl-red-count">0</strong>
+            </div>
+            <div class="wl-card wl-yellow">
+              <span class="wl-card-label">Quá 4 KN/ngày</span>
+              <strong class="wl-card-val" id="wl-yellow-count">0</strong>
+            </div>
+          </div>
+
+          <div class="wl-actions">
+            <button type="button" class="wl-btn wl-btn-primary" id="wl-btn-reanalyze">🔄 Phân tích lại</button>
+            <button type="button" class="wl-btn" id="wl-btn-highlight">🎨 Bôi màu lên Sheet</button>
+            <button type="button" class="wl-btn" id="wl-btn-temp">📋 Xuất TempTable</button>
+            <button type="button" class="wl-btn" id="wl-btn-violations">🚨 Xuất BaoCao_QuaTai</button>
+            <button type="button" class="wl-btn wl-btn-ghost" id="wl-btn-clear">🧹 Xóa màu</button>
+          </div>
+
+          <div class="wl-filter-bar">
+            <button type="button" class="wl-chip active" data-wl-filter="all">Tất cả</button>
+            <button type="button" class="wl-chip" data-wl-filter="cross_province">🔴 Khác tỉnh</button>
+            <button type="button" class="wl-chip" data-wl-filter="overload">🟡 Quá tải</button>
+          </div>
+
+          <div class="wl-list" id="wl-list">
+            <div class="wl-empty">Nhấn <b>Phân tích lại</b> để kiểm tra dữ liệu báo tải trên sheet KetQua.</div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- RIGHT SIDEBAR: EXPORT BÁO CÁO BC -->
+      <aside class="right-drawer light-drawer wide-drawer hidden" id="bc-sidebar" aria-label="Xuất Báo Cáo BC">
+        <div class="drawer-header">
+          <div class="drawer-title">
+            <span class="drawer-ico">📊</span>
+            <div>
+              <h3>Xuất Báo Cáo BC</h3>
+              <p class="drawer-sub">Tổng hợp kết quả khảo nghiệm theo kỳ ngày</p>
+            </div>
+          </div>
+          <button type="button" class="icon-close" id="btn-close-bc" title="Đóng">✕</button>
+        </div>
+        <div class="drawer-body bc-body">
+          <div class="bc-form">
+            <div class="form-row-2">
+              <div class="form-group">
+                <label for="bc-from-date">Từ ngày (dd/MM/yyyy)</label>
+                <div class="date-input-wrap">
+                  <input type="text" id="bc-from-date" placeholder="dd/MM/yyyy" />
+                  <input type="date" id="bc-from-picker" class="date-picker-btn" title="Chọn ngày" />
+                </div>
+              </div>
+              <div class="form-group">
+                <label for="bc-to-date">Đến ngày (dd/MM/yyyy)</label>
+                <div class="date-input-wrap">
+                  <input type="text" id="bc-to-date" placeholder="dd/MM/yyyy" />
+                  <input type="date" id="bc-to-picker" class="date-picker-btn" title="Chọn ngày" />
+                </div>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="bc-file-name">Tên file xuất (.xlsx)</label>
+              <input type="text" id="bc-file-name" placeholder="BaoCao_BC_..." />
+            </div>
+            <div class="bc-form-actions">
+              <button type="button" class="btn btn-secondary" id="bc-btn-preview">👁️ Xem trước báo cáo</button>
+              <button type="button" class="btn btn-primary" id="bc-btn-download">📥 Tải Báo Cáo BC (.xlsx)</button>
+            </div>
+          </div>
+
+          <div class="bc-preview-section">
+            <div class="preview-meta" id="bc-preview-meta">
+              Chưa có dữ liệu xem trước. Chọn khoảng ngày và nhấn <b>Xem trước báo cáo</b>.
+            </div>
+            <div class="preview-table-wrap" id="bc-preview-wrap"></div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- 5. BOTTOM SHEET TABS BAR -->
+    <footer class="sheet-tabs-bar">
+      <div class="tabs-scroll" id="sheet-tabs"></div>
+      <div class="tabs-right-info">
+        <span id="sync-indicator" class="sync-indicator">Sẵn sàng</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- FLOATING CELL DROPDOWN POPOVER -->
+  <div class="cell-popover hidden" id="cell-popover" role="dialog" aria-label="Chọn giá trị">
+    <div class="popover-search-wrap">
+      <input type="text" id="popover-search" placeholder="Tìm nhanh..." autocomplete="off" />
+    </div>
+    <div class="popover-list" id="popover-list"></div>
+    <div class="popover-footer hidden" id="popover-footer">
+      <button type="button" class="btn btn-sm btn-ghost" id="popover-clear">Xóa chọn</button>
+      <div class="popover-footer-right">
+        <button type="button" class="btn btn-sm btn-secondary" id="popover-cancel">Hủy</button>
+        <button type="button" class="btn btn-sm btn-primary" id="popover-apply">Áp dụng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 1: SETTINGS (CẤU HÌNH GOOGLE SHEET) -->
+  <div class="modal-backdrop hidden" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-card modal-md">
+      <div class="modal-header">
+        <h2 id="settings-title">⚙️ Cấu hình Nguồn Dữ Liệu &amp; Google Sheet</h2>
+        <button type="button" class="icon-close" data-close-modal="settings-modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="cfg-gsheet-section">
+          <div class="form-group">
+            <label for="cfg-sheet-url">Đường dẫn Google Sheet trực tuyến (URL hoặc Spreadsheet ID)</label>
+            <input type="text" id="cfg-sheet-url" placeholder="https://docs.google.com/spreadsheets/d/.../edit" />
+          </div>
+
+          <div class="form-group">
+            <label>Service Account JSON (credentials.json)</label>
+            <div class="cred-box">
+              <div class="cred-email-row">
+                <span class="cred-status" id="cfg-cred-status">Chưa cấu hình credentials</span>
+                <div class="cred-email-copy hidden" id="cfg-email-wrap">
+                  <code id="cfg-sa-email"></code>
+                  <button type="button" class="btn btn-xs btn-secondary" id="btn-copy-sa-email">Sao chép</button>
+                </div>
+              </div>
+              <p class="help-text">
+                📌 Chia sẻ Google Sheet với email Service Account ở trên với quyền <b>Người chỉnh sửa (Editor)</b> để web có thể đọc và ghi dữ liệu trực tiếp.
+              </p>
+              <div class="cred-upload-row">
+                <label class="btn btn-sm btn-secondary file-btn">
+                  📁 Tải lên file credentials.json
+                  <input type="file" id="cfg-cred-file" accept=".json,application/json" hidden />
+                </label>
+                <button type="button" class="btn btn-sm btn-ghost" id="btn-toggle-paste-json">Hoặc dán nội dung JSON</button>
+              </div>
+              <div class="cred-paste-wrap hidden" id="cfg-cred-paste-wrap">
+                <textarea id="cfg-cred-text" rows="4" placeholder='{"type": "service_account", "client_email": "...", ...}'></textarea>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-upload-paste-json">Lưu JSON Credentials</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="cfg-looker-url">Đường dẫn Báo cáo Tổng hợp (Looker Studio URL)</label>
+          <input type="text" id="cfg-looker-url" placeholder="https://lookerstudio.google.com/reporting/..." />
+        </div>
+
+        <div class="test-result hidden" id="cfg-test-result"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btn-test-conn">🔌 Kiểm tra kết nối</button>
+        <div class="modal-footer-right">
+          <button type="button" class="btn btn-ghost" data-close-modal="settings-modal">Đóng</button>
+          <button type="button" class="btn btn-primary" id="btn-save-config">💾 Lưu cấu hình</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 2: EXPORT NV TIẾP NHẬN -->
+  <div class="modal-backdrop hidden" id="nv-modal" role="dialog" aria-modal="true" aria-labelledby="nv-modal-title">
+    <div class="modal-card modal-xl">
+      <div class="modal-header">
+        <h2 id="nv-modal-title">👥 Xuất Excel NV Tiếp Nhận</h2>
+        <button type="button" class="icon-close" data-close-modal="nv-modal">✕</button>
+      </div>
+      <div class="modal-body nv-modal-body">
+        <div class="nv-filters-col">
+          <div class="form-group">
+            <label for="nv-file-name">Tên file xuất (.xlsx)</label>
+            <input type="text" id="nv-file-name" placeholder="NV_Tiep_Nhan.xlsx" />
+          </div>
+
+          <div class="filter-box">
+            <div class="filter-box-head">
+              <span>Nhóm thực hiện KN</span>
+              <div class="filter-links">
+                <button type="button" data-check-all="nv-groups">Chọn hết</button>
+                <button type="button" data-uncheck-all="nv-groups">Bỏ chọn</button>
+              </div>
+            </div>
+            <label class="checkbox-row special-cb">
+              <input type="checkbox" id="nv-include-blank" checked />
+              <span>Xuất cả dòng chưa có nhóm (trống)</span>
+            </label>
+            <div class="checkbox-list" id="nv-groups"></div>
+          </div>
+
+          <div class="filter-box">
+            <div class="filter-box-head">
+              <span>Quy Mô</span>
+              <div class="filter-links">
+                <button type="button" data-check-all="nv-scales">Chọn hết</button>
+                <button type="button" data-uncheck-all="nv-scales">Bỏ chọn</button>
+              </div>
+            </div>
+            <div class="checkbox-list compact" id="nv-scales"></div>
+          </div>
+
+          <div class="filter-box">
+            <div class="filter-box-head">
+              <span>Vùng thực hiện</span>
+              <div class="filter-links">
+                <button type="button" data-check-all="nv-regions">Chọn hết</button>
+                <button type="button" data-uncheck-all="nv-regions">Bỏ chọn</button>
+              </div>
+            </div>
+            <div class="checkbox-list compact" id="nv-regions"></div>
+          </div>
+
+          <div class="filter-box">
+            <div class="filter-box-head">
+              <span>Tiến độ</span>
+              <div class="filter-links">
+                <button type="button" data-check-all="nv-statuses">Chọn hết</button>
+                <button type="button" data-uncheck-all="nv-statuses">Bỏ chọn</button>
+              </div>
+            </div>
+            <div class="checkbox-list compact" id="nv-statuses"></div>
+          </div>
+        </div>
+
+        <div class="nv-preview-col">
+          <div class="nv-preview-bar">
+            <span id="nv-preview-meta">Chọn điều kiện lọc và nhấn <b>Xem trước</b>.</span>
+            <div class="nv-preview-btns">
+              <button type="button" class="btn btn-secondary" id="nv-btn-preview">👁️ Xem trước</button>
+              <button type="button" class="btn btn-primary" id="nv-btn-download">📥 Tải file Excel (.xlsx)</button>
+            </div>
+          </div>
+          <div class="preview-table-wrap" id="nv-preview-wrap"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST CONTAINER -->
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script src="api.js"></script>
+  <script src="grid.js"></script>
+  <script src="modals.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

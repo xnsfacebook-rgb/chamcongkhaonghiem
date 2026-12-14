@@ -1,0 +1,20 @@
+# Google Service Account private key (never commit secrets)
+credentials.json
+
+# Local cache / working data
+data/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.env
+.pytest_cache/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
