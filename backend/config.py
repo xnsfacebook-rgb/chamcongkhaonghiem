@@ -1,6 +1,7 @@
 """Configuration manager for Chấm Công Web App."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -47,17 +48,42 @@ def get_service_account_email(credentials_path: Path = CREDENTIALS_PATH) -> str:
         return ""
 
 
+def ensure_credentials_from_env(credentials_path: Path = CREDENTIALS_PATH) -> Path:
+    """If GOOGLE_CREDENTIALS_JSON env var is set (raw JSON or base64), write credentials.json."""
+    env_raw = (os.environ.get("GOOGLE_CREDENTIALS_JSON") or "").strip()
+    if not env_raw:
+        return credentials_path
+    if credentials_path.exists() and credentials_path.stat().st_size > 20:
+        return credentials_path
+    try:
+        try:
+            data = json.loads(env_raw)
+        except json.JSONDecodeError:
+            decoded = base64.b64decode(env_raw).decode("utf-8")
+            data = json.loads(decoded)
+        if isinstance(data, dict) and data.get("client_email") and data.get("private_key"):
+            credentials_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(credentials_path, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+    return credentials_path
+
+
 def default_config() -> Dict[str, Any]:
+    env_url = (os.environ.get("GOOGLE_SHEET_URL") or "").strip()
+    env_looker = (os.environ.get("LOOKER_STUDIO_URL") or "").strip()
     return {
-        "sheet_url": "",
-        "spreadsheet_id": "",
+        "sheet_url": env_url,
+        "spreadsheet_id": extract_spreadsheet_id(env_url) if env_url else "",
         "data_source_mode": "google_sheets",
         "credentials_path": str(CREDENTIALS_PATH),
-        "looker_studio_url": DEFAULT_LOOKER_STUDIO_URL,
+        "looker_studio_url": env_looker or DEFAULT_LOOKER_STUDIO_URL,
     }
 
 
 def load_config() -> Dict[str, Any]:
+    ensure_credentials_from_env(CREDENTIALS_PATH)
     cfg = default_config()
     if CONFIG_PATH.exists():
         try:
@@ -67,10 +93,16 @@ def load_config() -> Dict[str, Any]:
                 cfg.update(saved)
         except Exception:
             pass
+    # Allow GOOGLE_SHEET_URL env var to supply URL if config.json has none
+    env_url = (os.environ.get("GOOGLE_SHEET_URL") or "").strip()
+    if env_url and not cfg.get("sheet_url"):
+        cfg["sheet_url"] = env_url
     # Keep spreadsheet_id in sync with sheet_url if missing
     if cfg.get("sheet_url") and not cfg.get("spreadsheet_id"):
         cfg["spreadsheet_id"] = extract_spreadsheet_id(cfg["sheet_url"])
-    if not cfg.get("credentials_path"):
+    # Cross-platform fix: always resolve credentials.json inside BASE_DIR if saved path is missing/Windows-only
+    saved_cred = str(cfg.get("credentials_path") or "")
+    if not saved_cred or not Path(saved_cred).exists():
         cfg["credentials_path"] = str(CREDENTIALS_PATH)
     # Online Google Sheets only
     cfg["data_source_mode"] = "google_sheets"

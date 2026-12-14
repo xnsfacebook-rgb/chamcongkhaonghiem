@@ -2,7 +2,5 @@
   "sheet_url": "https://docs.google.com/spreadsheets/d/1AwWlozab4oHF0H0c5YTZfPc72KZm73QcW7d3yW2kuXI/edit",
   "spreadsheet_id": "1AwWlozab4oHF0H0c5YTZfPc72KZm73QcW7d3yW2kuXI",
   "data_source_mode": "google_sheets",
-  "credentials_path": "D:\\AI\\chamcongweb\\credentials.json",
-  "looker_studio_url": "https://datastudio.google.com/reporting/b5da31ec-5d91-4abe-afe7-febe8b77c64a",
-  "local_excel_path": "D:\\AI\\chamcong\\chamcong.xlsx"
+  "looker_studio_url": "https://datastudio.google.com/reporting/b5da31ec-5d91-4abe-afe7-febe8b77c64a"
 }
