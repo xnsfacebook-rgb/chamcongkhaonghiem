@@ -138,6 +138,25 @@
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/><polyline points="13.5 2.5 13.5 5.5 10.5 5.5"/></svg>
           <span>Tải lại</span>
         </button>
+        <button type="button" class="tb-btn" id="btn-copy-all" title="Sao chép toàn bộ dữ liệu đang hiển thị (Ctrl+A rồi Ctrl+C) để dán vào Excel / Google Sheets">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5"/><path d="M3 11H2.5A1.5 1.5 0 0 1 1 9.5v-7A1.5 1.5 0 0 1 2.5 1h7A1.5 1.5 0 0 1 11 2.5V3"/></svg>
+          <span>Copy tất cả</span>
+        </button>
+        <div class="tb-sep"></div>
+        <div class="freeze-control" title="Cố định các cột bên trái khi cuộn ngang">
+          <span class="freeze-ico">📌</span>
+          <select id="freeze-cols-select" aria-label="Cố định cột bên trái">
+            <option value="0">Không cố định cột</option>
+            <option value="2">Cố định 2 cột (A–B)</option>
+            <option value="4">Cố định 4 cột (A–D)</option>
+            <option value="6">Cố định 6 cột (A–F)</option>
+            <option value="8">Cố định 8 cột (A–H)</option>
+            <option value="10">Cố định 10 cột (A–J)</option>
+          </select>
+        </div>
+        <button type="button" class="tb-btn tb-btn-filter-clear hidden" id="btn-clear-col-filters" title="Xóa toàn bộ bộ lọc cột đang bật">
+          <span>🧹 Xóa lọc (<span id="active-filter-count">0</span>)</span>
+        </button>
       </div>
 
       <div class="toolbar-center">
@@ -297,6 +316,34 @@
       <div class="popover-footer-right">
         <button type="button" class="btn btn-sm btn-secondary" id="popover-cancel">Hủy</button>
         <button type="button" class="btn btn-sm btn-primary" id="popover-apply">Áp dụng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FLOATING EXCEL COLUMN FILTER POPOVER -->
+  <div class="col-filter-popover hidden" id="col-filter-popover" role="dialog" aria-label="Lọc dữ liệu cột">
+    <div class="cf-header">
+      <span class="cf-title" id="cf-title">Lọc cột</span>
+      <button type="button" class="icon-close" id="cf-close" title="Đóng">✕</button>
+    </div>
+    <div class="cf-sort-row">
+      <button type="button" class="cf-sort-btn" id="cf-sort-asc">↑ Sắp xếp A → Z</button>
+      <button type="button" class="cf-sort-btn" id="cf-sort-desc">↓ Sắp xếp Z → A</button>
+    </div>
+    <div class="cf-search-wrap">
+      <input type="text" id="cf-search" placeholder="Tìm giá trị trong cột..." autocomplete="off" />
+    </div>
+    <div class="cf-actions-row">
+      <button type="button" class="cf-link-btn" id="cf-select-all">Chọn tất cả</button>
+      <button type="button" class="cf-link-btn" id="cf-deselect-all">Bỏ chọn tất cả</button>
+      <span class="cf-count" id="cf-count">0 giá trị</span>
+    </div>
+    <div class="cf-list" id="cf-list"></div>
+    <div class="cf-footer">
+      <button type="button" class="btn btn-sm btn-ghost" id="cf-clear">Xóa lọc cột</button>
+      <div class="popover-footer-right">
+        <button type="button" class="btn btn-sm btn-secondary" id="cf-cancel">Hủy</button>
+        <button type="button" class="btn btn-sm btn-primary" id="cf-apply">Áp dụng</button>
       </div>
     </div>
   </div>

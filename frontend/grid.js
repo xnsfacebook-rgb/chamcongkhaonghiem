@@ -74,13 +74,20 @@
       this.colWidths = [];
       this.colLefts = [];
       this.totalColsWidth = 0;
+      this.frozenColCount = 0;
+      this.frozenWidth = 0;
 
       this.searchQuery = "";
+      this.columnFilters = new Map(); // colIdx -> Set<string>
+      this.sortState = null; // { colIdx, dir: 'asc' | 'desc' }
+      this.allSelected = false;
+
       this.selectedFilteredIdx = -1;
       this.selectedColIdx = -1; // 0-based
 
       this.editing = null; // { filteredIdx, colIdx, rowIndex, col1Based, inputEl, origVal }
       this.popoverState = null;
+      this.colFilterState = null;
 
       this._rafPending = false;
       this._resizing = null;
@@ -88,6 +95,7 @@
       this._buildShell();
       this._bindEvents();
       this._bindPopoverEvents();
+      this._bindColFilterEvents();
     }
 
     _buildShell() {
@@ -99,11 +107,25 @@
       this.headerBarEl.className = "grid-header-bar";
       this.headerBarEl.style.height = HEADER_H + "px";
 
+      this.headerStickyLeftEl = document.createElement("div");
+      this.headerStickyLeftEl.className = "grid-header-sticky-left";
+      this.headerStickyLeftEl.style.width = ROW_NUM_W + "px";
+
       this.cornerEl = document.createElement("div");
       this.cornerEl.className = "grid-corner";
       this.cornerEl.style.width = ROW_NUM_W + "px";
       this.cornerEl.style.height = HEADER_H + "px";
       this.cornerEl.textContent = "#";
+      this.cornerEl.title = "Nhấn để chọn toàn bộ bảng (Ctrl+A rồi Ctrl+C để copy tất cả)";
+
+      this.headerFrozenCellsEl = document.createElement("div");
+      this.headerFrozenCellsEl.style.position = "absolute";
+      this.headerFrozenCellsEl.style.top = "0";
+      this.headerFrozenCellsEl.style.left = ROW_NUM_W + "px";
+      this.headerFrozenCellsEl.style.height = HEADER_H + "px";
+
+      this.headerStickyLeftEl.appendChild(this.cornerEl);
+      this.headerStickyLeftEl.appendChild(this.headerFrozenCellsEl);
 
       this.headerCellsEl = document.createElement("div");
       this.headerCellsEl.style.position = "absolute";
@@ -111,7 +133,7 @@
       this.headerCellsEl.style.left = ROW_NUM_W + "px";
       this.headerCellsEl.style.height = HEADER_H + "px";
 
-      this.headerBarEl.appendChild(this.cornerEl);
+      this.headerBarEl.appendChild(this.headerStickyLeftEl);
       this.headerBarEl.appendChild(this.headerCellsEl);
 
       this.bodyLayerEl = document.createElement("div");
@@ -127,8 +149,28 @@
       this.scrollEl.addEventListener("scroll", () => this._scheduleRender(), { passive: true });
       window.addEventListener("resize", () => this._scheduleRender());
 
-      // Mouse down on grid cells / resizers
+      // Mouse down on grid cells / resizers / filter buttons / corner
       this.scrollEl.addEventListener("mousedown", (e) => {
+        const filterBtn = e.target.closest(".col-filter-btn");
+        if (filterBtn) {
+          e.preventDefault();
+          e.stopPropagation();
+          const colIdx = parseInt(filterBtn.dataset.col, 10);
+          this.openColFilterPopover(colIdx, filterBtn);
+          return;
+        }
+
+        const corner = e.target.closest(".grid-corner");
+        if (corner) {
+          e.preventDefault();
+          this.closePopover();
+          this.closeColFilterPopover();
+          if (this.editing) this.commitInlineEdit();
+          this.toggleSelectAllGrid();
+          this.scrollEl.focus({ preventScroll: true });
+          return;
+        }
+
         const resizer = e.target.closest(".col-resizer");
         if (resizer) {
           e.preventDefault();
@@ -142,6 +184,7 @@
         if (caret) {
           e.preventDefault();
           e.stopPropagation();
+          this.setAllSelected(false);
           const cellEl = caret.closest(".grid-cell");
           if (cellEl) {
             const fIdx = parseInt(cellEl.dataset.fidx, 10);
@@ -155,6 +198,8 @@
         const cellEl = e.target.closest(".grid-cell");
         if (cellEl) {
           this.closePopover();
+          this.closeColFilterPopover();
+          this.setAllSelected(false);
           if (this.editing) this.commitInlineEdit();
           const fIdx = parseInt(cellEl.dataset.fidx, 10);
           const cIdx = parseInt(cellEl.dataset.col, 10);
@@ -166,6 +211,8 @@
         const rowNumEl = e.target.closest(".grid-row-num");
         if (rowNumEl) {
           this.closePopover();
+          this.closeColFilterPopover();
+          this.setAllSelected(false);
           if (this.editing) this.commitInlineEdit();
           const fIdx = parseInt(rowNumEl.dataset.fidx, 10);
           this.selectCell(fIdx, Math.max(0, this.selectedColIdx), { scrollIntoView: false });
@@ -193,16 +240,41 @@
       // Keyboard navigation & direct typing
       this.scrollEl.addEventListener("keydown", (e) => {
         if (this.editing) return;
-        if (this.selectedFilteredIdx < 0 || this.selectedColIdx < 0) return;
+
+        // Ctrl+A: select entire grid
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+          e.preventDefault();
+          this.setAllSelected(true);
+          if (this.cb.onToast) {
+            this.cb.onToast(
+              `Đã chọn toàn bộ ${this.filteredRows.length} dòng × ${this.headers.length} cột — nhấn Ctrl+C để sao chép`,
+              "info"
+            );
+          }
+          return;
+        }
 
         // Copy / Paste
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
           e.preventDefault();
-          this._copySelectedCell();
+          if (this.allSelected) {
+            this.copyAllData(true);
+          } else {
+            this._copySelectedCell();
+          }
           return;
         }
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v") {
           // handled by paste event below
+          return;
+        }
+
+        if (this.selectedFilteredIdx < 0 || this.selectedColIdx < 0) return;
+
+        if (e.key === "Escape") {
+          this.setAllSelected(false);
+          this.closePopover();
+          this.closeColFilterPopover();
           return;
         }
 
@@ -211,27 +283,34 @@
 
         if (e.key === "ArrowUp") {
           e.preventDefault();
+          this.setAllSelected(false);
           this.selectCell(Math.max(0, this.selectedFilteredIdx - 1), this.selectedColIdx);
         } else if (e.key === "ArrowDown") {
           e.preventDefault();
+          this.setAllSelected(false);
           this.selectCell(Math.min(maxRow, this.selectedFilteredIdx + 1), this.selectedColIdx);
         } else if (e.key === "ArrowLeft") {
           e.preventDefault();
+          this.setAllSelected(false);
           this.selectCell(this.selectedFilteredIdx, Math.max(0, this.selectedColIdx - 1));
         } else if (e.key === "ArrowRight") {
           e.preventDefault();
+          this.setAllSelected(false);
           this.selectCell(this.selectedFilteredIdx, Math.min(maxCol, this.selectedColIdx + 1));
         } else if (e.key === "Tab") {
           e.preventDefault();
+          this.setAllSelected(false);
           const nextCol = e.shiftKey
             ? Math.max(0, this.selectedColIdx - 1)
             : Math.min(maxCol, this.selectedColIdx + 1);
           this.selectCell(this.selectedFilteredIdx, nextCol);
         } else if (e.key === "Enter") {
           e.preventDefault();
+          this.setAllSelected(false);
           this.selectCell(Math.min(maxRow, this.selectedFilteredIdx + 1), this.selectedColIdx);
         } else if (e.key === "F2") {
           e.preventDefault();
+          this.setAllSelected(false);
           const rowObj = this.filteredRows[this.selectedFilteredIdx];
           if (rowObj && this.getDropdownInfo(rowObj.row_index, this.selectedColIdx + 1)) {
             this.openCellPopover(this.selectedFilteredIdx, this.selectedColIdx);
@@ -240,9 +319,8 @@
           }
         } else if (e.key === "Delete" || e.key === "Backspace") {
           e.preventDefault();
+          this.setAllSelected(false);
           this._clearSelectedCell();
-        } else if (e.key === "Escape") {
-          this.closePopover();
         } else if (
           e.key.length === 1 &&
           !e.ctrlKey &&
@@ -250,6 +328,7 @@
           !e.altKey
         ) {
           e.preventDefault();
+          this.setAllSelected(false);
           this.startInlineEdit(this.selectedFilteredIdx, this.selectedColIdx, e.key);
         }
       });
@@ -322,7 +401,9 @@
 
     setData(sheetData, dropdownData) {
       this.closePopover();
+      this.closeColFilterPopover();
       this.cancelInlineEdit();
+      this.setAllSelected(false);
 
       this.sheetName = sheetData.sheet_name || "";
       this.headerRow = sheetData.header_row || 1;
@@ -337,6 +418,13 @@
         { total_rows: this.allRows.length, total_cols: this.headers.length, paired_mode: false },
         sheetData.meta || {}
       );
+
+      this.columnFilters.clear();
+      this.sortState = null;
+
+      // Default frozen left columns: 6 core identifying columns (A-F) on KetQua, 0 on others
+      this.frozenColCount =
+        this.sheetName === "KetQua" ? Math.min(6, this.headers.length) : 0;
 
       this.rowMap.clear();
       for (let i = 0; i < this.allRows.length; i++) {
@@ -361,6 +449,29 @@
       this.renderViewport();
     }
 
+    setFrozenColCount(count) {
+      const n = Math.max(0, Math.min(this.headers.length, parseInt(count, 10) || 0));
+      this.frozenColCount = n;
+      this._recomputeColMetrics();
+      this.renderViewport();
+      return this.frozenColCount;
+    }
+
+    setAllSelected(flag) {
+      this.allSelected = !!flag;
+      this.scrollEl.classList.toggle("grid-all-selected", this.allSelected);
+    }
+
+    toggleSelectAllGrid() {
+      this.setAllSelected(!this.allSelected);
+      if (this.allSelected && this.cb.onToast) {
+        this.cb.onToast(
+          `Đã chọn toàn bộ ${this.filteredRows.length} dòng × ${this.headers.length} cột — nhấn Ctrl+C để sao chép`,
+          "info"
+        );
+      }
+    }
+
     setDropdowns(dd) {
       const src = dd || {};
       this.dropdowns = {
@@ -381,16 +492,20 @@
     _initColumnWidths() {
       const count = this.headers.length;
       this.colWidths = new Array(count);
+      const ketQuaLeadWidths = [56, 122, 134, 140, 88, 112, 138, 145, 110, 66, 108];
       for (let i = 0; i < count; i++) {
         const h = String(this.headers[i] || "");
-        let w = 128;
-        if (h.length <= 4) w = 84;
-        else if (h.length <= 10) w = 118;
-        else if (h.length <= 18) w = 152;
-        else w = 195;
-        // KetQua date/NVKT matrix columns (L..BS -> idx 11..70) compact width
-        if (this.meta.paired_mode && i >= 11 && i <= 70) {
-          w = 112;
+        let w = 132;
+        if (h.length <= 4) w = 86;
+        else if (h.length <= 10) w = 120;
+        else if (h.length <= 18) w = 156;
+        else w = 196;
+        if (this.meta.paired_mode) {
+          if (i < ketQuaLeadWidths.length) {
+            w = ketQuaLeadWidths[i];
+          } else if (i >= 11 && i <= 70) {
+            w = 112;
+          }
         }
         this.colWidths[i] = w;
       }
@@ -405,6 +520,12 @@
         x += this.colWidths[i];
       }
       this.totalColsWidth = x;
+
+      const freezeN = Math.max(0, Math.min(this.frozenColCount, this.colWidths.length));
+      let fw = 0;
+      for (let i = 0; i < freezeN; i++) fw += this.colWidths[i];
+      this.frozenWidth = fw;
+
       this._updateSizerDimensions();
     }
 
@@ -414,55 +535,127 @@
       this.sizerEl.style.width = totalW + "px";
       this.sizerEl.style.height = HEADER_H + bodyH + "px";
       this.headerBarEl.style.width = totalW + "px";
+      this.headerStickyLeftEl.style.width = ROW_NUM_W + this.frozenWidth + "px";
+      this.headerFrozenCellsEl.style.width = this.frozenWidth + "px";
       this.headerCellsEl.style.width = this.totalColsWidth + "px";
       this.bodyLayerEl.style.width = totalW + "px";
       this.bodyLayerEl.style.height = bodyH + "px";
     }
 
-    applyFilter(query) {
-      this.searchQuery = (query || "").trim();
-      if (!this.searchQuery) {
-        this.filteredRows = this.allRows.slice();
-      } else {
-        const needle = normalizeText(this.searchQuery);
-        if (this.meta.paired_mode) {
-          // Keep pairs together if either row in pair matches
-          const matched = [];
-          for (let i = 0; i < this.allRows.length; i++) {
-            const r = this.allRows[i];
-            const next = this.allRows[i + 1];
-            const isPair =
-              next && r.row_index % 2 === 0 && next.row_index === r.row_index + 1;
-            if (isPair) {
-              const hit1 = r.values.some((v) => normalizeText(v).includes(needle));
-              const hit2 = next.values.some((v) => normalizeText(v).includes(needle));
-              if (hit1 || hit2) {
-                matched.push(r, next);
-              }
-              i++;
-            } else {
-              if (r.values.some((v) => normalizeText(v).includes(needle))) {
-                matched.push(r);
-              }
-            }
-          }
-          this.filteredRows = matched;
+    _groupRowsIntoUnits(rows) {
+      if (!this.meta.paired_mode) {
+        return rows.map((r) => [r]);
+      }
+      const units = [];
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i];
+        const next = rows[i + 1];
+        if (next && r.row_index % 2 === 0 && next.row_index === r.row_index + 1) {
+          units.push([r, next]);
+          i++;
         } else {
-          this.filteredRows = this.allRows.filter((r) =>
-            r.values.some((v) => normalizeText(v).includes(needle))
-          );
+          units.push([r]);
         }
       }
+      return units;
+    }
+
+    _compareCellValues(aRaw, bRaw) {
+      const a = String(aRaw == null ? "" : aRaw).trim();
+      const b = String(bRaw == null ? "" : bRaw).trim();
+      if (a === b) return 0;
+      if (!a) return 1;
+      if (!b) return -1;
+
+      // dd/MM/yyyy date comparison
+      const dmA = a.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      const dmB = b.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      if (dmA && dmB) {
+        const ka = Number(dmA[3]) * 10000 + Number(dmA[2]) * 100 + Number(dmA[1]);
+        const kb = Number(dmB[3]) * 10000 + Number(dmB[2]) * 100 + Number(dmB[1]);
+        return ka - kb;
+      }
+
+      // Numeric comparison
+      const numA = Number(a.replace(/,/g, ""));
+      const numB = Number(b.replace(/,/g, ""));
+      if (!Number.isNaN(numA) && !Number.isNaN(numB)) {
+        return numA - numB;
+      }
+      return a.localeCompare(b, "vi", { numeric: true, sensitivity: "base" });
+    }
+
+    applyFilter(query) {
+      if (query !== undefined) {
+        this.searchQuery = (query || "").trim();
+      }
+      const needle = this.searchQuery ? normalizeText(this.searchQuery) : "";
+      const hasColFilters = this.columnFilters.size > 0;
+      const units = this._groupRowsIntoUnits(this.allRows);
+
+      let matchedUnits = units;
+
+      if (hasColFilters || needle) {
+        matchedUnits = units.filter((unit) => {
+          // 1. Check all active per-column Excel filters
+          if (hasColFilters) {
+            for (const [colIdx, allowedSet] of this.columnFilters.entries()) {
+              const hit = unit.some((row) => {
+                const v = row.values && row.values[colIdx] != null ? String(row.values[colIdx]).trim() : "";
+                return allowedSet.has(v);
+              });
+              if (!hit) return false;
+            }
+          }
+          // 2. Check global search
+          if (needle) {
+            const hitSearch = unit.some((row) =>
+              (row.values || []).some((v) => normalizeText(v).includes(needle))
+            );
+            if (!hitSearch) return false;
+          }
+          return true;
+        });
+      }
+
+      // 3. Apply column sort if active
+      if (this.sortState) {
+        const { colIdx, dir } = this.sortState;
+        const mul = dir === "desc" ? -1 : 1;
+        matchedUnits = matchedUnits.slice().sort((uA, uB) => {
+          const valA = uA[0] && uA[0].values ? uA[0].values[colIdx] : "";
+          const valB = uB[0] && uB[0].values ? uB[0].values[colIdx] : "";
+          return this._compareCellValues(valA, valB) * mul;
+        });
+      }
+
+      const out = [];
+      for (let i = 0; i < matchedUnits.length; i++) {
+        const u = matchedUnits[i];
+        for (let j = 0; j < u.length; j++) out.push(u[j]);
+      }
+      this.filteredRows = out;
 
       this._updateSizerDimensions();
       if (this.selectedFilteredIdx >= this.filteredRows.length) {
         this.selectedFilteredIdx = this.filteredRows.length > 0 ? 0 : -1;
       }
       this.renderViewport();
-      return {
+
+      const summary = {
         filtered: this.filteredRows.length,
         total: this.allRows.length,
+        activeColFilters: this.columnFilters.size,
+        sortState: this.sortState,
       };
+      if (this.cb.onFilterChange) this.cb.onFilterChange(summary);
+      return summary;
+    }
+
+    clearAllColumnFilters() {
+      this.columnFilters.clear();
+      this.sortState = null;
+      return this.applyFilter();
     }
 
     getDropdownInfo(rowIndex, col1Based) {
@@ -543,16 +736,89 @@
       return ans;
     }
 
+    _renderColHeaderHtml(c, isFrozen, isLastFrozen) {
+      const left = this.colLefts[c];
+      const w = this.colWidths[c];
+      const activeCls = c === this.selectedColIdx ? " active-col" : "";
+      const frozenCls = isFrozen ? (isLastFrozen ? " frozen-col frozen-last" : " frozen-col") : "";
+      const letter = this.colLetters[c] || colIndexToLetter(c + 1);
+      const title = this.headers[c] || "";
+      const hasFilter = this.columnFilters.has(c);
+      const isSorted = this.sortState && this.sortState.colIdx === c;
+      const filterCls =
+        "col-filter-btn" + (hasFilter ? " active" : "") + (isSorted ? " sorted" : "");
+      const sortGlyph = isSorted
+        ? this.sortState.dir === "asc"
+          ? "↑"
+          : "↓"
+        : `<svg viewBox="0 0 16 16" width="11" height="11" fill="${hasFilter ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.6"><path d="M2 3h12l-4.6 5.4v4.1l-2.8 1.2V8.4L2 3z"/></svg>`;
+      return (
+        `<div class="grid-col-header${activeCls}${frozenCls}" style="left:${left}px;width:${w}px" title="${escapeHtml(letter + ": " + title)}">` +
+        `<span class="col-letter">${escapeHtml(letter)}</span>` +
+        `<span class="col-title">${escapeHtml(title)}</span>` +
+        `<button type="button" class="${filterCls}" data-col="${c}" title="Lọc / Sắp xếp cột ${escapeHtml(letter)}">${sortGlyph}</button>` +
+        `<div class="col-resizer" data-col="${c}"></div>` +
+        `</div>`
+      );
+    }
+
+    _renderCellHtml(r, realRow, c, vals, now, statusColors, isPhanCong, isFrozen, isLastFrozen) {
+      const col1 = c + 1;
+      const rawVal = vals[c] == null ? "" : String(vals[c]);
+      const left = ROW_NUM_W + this.colLefts[c];
+      const w = this.colWidths[c];
+
+      let cls = "grid-cell";
+      if (isFrozen) cls += isLastFrozen ? " frozen-col frozen-last" : " frozen-col";
+      if (r === this.selectedFilteredIdx && c === this.selectedColIdx) {
+        cls += " selected";
+      }
+
+      const ddInfo = this.getDropdownInfo(realRow, col1);
+      if (ddInfo) cls += " has-dropdown";
+
+      const hl = this._getHighlight(realRow, col1);
+      if (hl) cls += " " + hl.cls;
+
+      const flashKey = `${realRow}_${col1}`;
+      const flashExpiry = this.flashedCells.get(flashKey);
+      if (flashExpiry && flashExpiry > now) {
+        cls += " cell-flash";
+      } else if (flashExpiry) {
+        this.flashedCells.delete(flashKey);
+      }
+
+      let inner = "";
+      if (isPhanCong && col1 === 15 && rawVal && statusColors[rawVal]) {
+        inner = `<span class="status-badge-cell" style="background:${escapeHtml(statusColors[rawVal])}">${escapeHtml(rawVal)}</span>`;
+      } else {
+        inner = `<span class="grid-cell-text">${escapeHtml(rawVal)}</span>`;
+      }
+
+      if (ddInfo) {
+        inner += `<span class="cell-caret" title="${ddInfo.isMulti ? "Chọn nhiều giá trị" : "Chọn từ danh sách"}">▾</span>`;
+      }
+
+      const tooltip = hl ? hl.tooltip : rawVal;
+      return (
+        `<div class="${cls}" data-fidx="${r}" data-col="${c}" style="left:${left}px;width:${w}px" title="${escapeHtml(tooltip)}">` +
+        inner +
+        `</div>`
+      );
+    }
+
     renderViewport() {
       const totalRows = this.filteredRows.length;
       const totalCols = this.headers.length;
 
       if (totalCols === 0) {
+        this.headerFrozenCellsEl.innerHTML = "";
         this.headerCellsEl.innerHTML = "";
         this.bodyLayerEl.innerHTML = "";
         return;
       }
 
+      const freezeN = Math.max(0, Math.min(this.frozenColCount, totalCols));
       const scrollTop = this.scrollEl.scrollTop;
       const scrollLeft = this.scrollEl.scrollLeft;
       const viewH = this.scrollEl.clientHeight || 600;
@@ -564,8 +830,8 @@
         Math.ceil((scrollTop + viewH) / ROW_H) + OVERSCAN_ROWS
       );
 
-      const firstCol = this._findFirstVisibleCol(scrollLeft);
-      const startCol = Math.max(0, firstCol - OVERSCAN_COLS);
+      const firstCol = this._findFirstVisibleCol(scrollLeft + this.frozenWidth);
+      const startCol = Math.max(freezeN, firstCol - OVERSCAN_COLS);
       let endCol = startCol;
       const maxX = scrollLeft + viewW;
       while (endCol < totalCols - 1 && this.colLefts[endCol] < maxX) {
@@ -573,20 +839,16 @@
       }
       endCol = Math.min(totalCols - 1, endCol + OVERSCAN_COLS);
 
-      // 1. Render visible column headers
+      // 1. Render frozen + visible scrollable column headers
+      let frozenHdrHtml = "";
+      for (let c = 0; c < freezeN; c++) {
+        frozenHdrHtml += this._renderColHeaderHtml(c, true, c === freezeN - 1);
+      }
+      this.headerFrozenCellsEl.innerHTML = frozenHdrHtml;
+
       let hdrHtml = "";
       for (let c = startCol; c <= endCol; c++) {
-        const left = this.colLefts[c];
-        const w = this.colWidths[c];
-        const activeCls = c === this.selectedColIdx ? " active-col" : "";
-        const letter = this.colLetters[c] || colIndexToLetter(c + 1);
-        const title = this.headers[c] || "";
-        hdrHtml +=
-          `<div class="grid-col-header${activeCls}" style="left:${left}px;width:${w}px" title="${escapeHtml(letter + ": " + title)}">` +
-          `<span class="col-letter">${escapeHtml(letter)}</span>` +
-          `<span class="col-title">${escapeHtml(title)}</span>` +
-          `<div class="col-resizer" data-col="${c}"></div>` +
-          `</div>`;
+        hdrHtml += this._renderColHeaderHtml(c, false, false);
       }
       this.headerCellsEl.innerHTML = hdrHtml;
 
@@ -595,6 +857,7 @@
       const statusColors = this.dropdowns.status_colors || DEFAULT_STATUS_COLORS;
       const isPhanCong = this.sheetName === "PhanCong";
       const pairedMode = !!this.meta.paired_mode;
+      const stickyLeftW = ROW_NUM_W + this.frozenWidth;
 
       let rowsHtml = "";
       for (let r = startRow; r <= endRow; r++) {
@@ -608,60 +871,51 @@
             : " paired-odd"
           : "";
         const activeRowCls = r === this.selectedFilteredIdx ? " active-row" : "";
+        const vals = rowObj.values || [];
 
         rowsHtml +=
           `<div class="grid-row${pairCls}" style="top:${top}px;height:${ROW_H}px;width:${ROW_NUM_W + this.totalColsWidth}px">` +
+          `<div class="grid-row-sticky-left" style="width:${stickyLeftW}px">` +
           `<div class="grid-row-num${activeRowCls}" data-fidx="${r}" style="width:${ROW_NUM_W}px">${realRow}</div>`;
 
-        const vals = rowObj.values || [];
+        for (let c = 0; c < freezeN; c++) {
+          rowsHtml += this._renderCellHtml(
+            r,
+            realRow,
+            c,
+            vals,
+            now,
+            statusColors,
+            isPhanCong,
+            true,
+            c === freezeN - 1
+          );
+        }
+        rowsHtml += `</div>`;
+
         for (let c = startCol; c <= endCol; c++) {
-          const col1 = c + 1;
-          const rawVal = vals[c] == null ? "" : String(vals[c]);
-          const left = ROW_NUM_W + this.colLefts[c];
-          const w = this.colWidths[c];
-
-          let cls = "grid-cell";
-          if (r === this.selectedFilteredIdx && c === this.selectedColIdx) {
-            cls += " selected";
-          }
-
-          const ddInfo = this.getDropdownInfo(realRow, col1);
-          if (ddInfo) cls += " has-dropdown";
-
-          const hl = this._getHighlight(realRow, col1);
-          if (hl) cls += " " + hl.cls;
-
-          const flashKey = `${realRow}_${col1}`;
-          const flashExpiry = this.flashedCells.get(flashKey);
-          if (flashExpiry && flashExpiry > now) {
-            cls += " cell-flash";
-          } else if (flashExpiry) {
-            this.flashedCells.delete(flashKey);
-          }
-
-          let inner = "";
-          if (isPhanCong && col1 === 15 && rawVal && statusColors[rawVal]) {
-            inner = `<span class="status-badge-cell" style="background:${escapeHtml(statusColors[rawVal])}">${escapeHtml(rawVal)}</span>`;
-          } else {
-            inner = `<span class="grid-cell-text">${escapeHtml(rawVal)}</span>`;
-          }
-
-          if (ddInfo) {
-            inner += `<span class="cell-caret" title="${ddInfo.isMulti ? "Chọn nhiều giá trị" : "Chọn từ danh sách"}">▾</span>`;
-          }
-
-          const tooltip = hl ? hl.tooltip : rawVal;
-          rowsHtml +=
-            `<div class="${cls}" data-fidx="${r}" data-col="${c}" style="left:${left}px;width:${w}px" title="${escapeHtml(tooltip)}">` +
-            inner +
-            `</div>`;
+          rowsHtml += this._renderCellHtml(
+            r,
+            realRow,
+            c,
+            vals,
+            now,
+            statusColors,
+            isPhanCong,
+            false,
+            false
+          );
         }
         rowsHtml += `</div>`;
       }
       this.bodyLayerEl.innerHTML = rowsHtml;
 
-      // Re-attach inline editor if currently open
+      // Re-attach inline editor if currently open (keep aligned for frozen cols)
       if (this.editing && this.editing.inputEl) {
+        const ec = this.editing.colIdx;
+        const isFrozenEdit = ec < freezeN;
+        this.editing.inputEl.style.left =
+          (isFrozenEdit ? scrollLeft : 0) + ROW_NUM_W + this.colLefts[ec] + "px";
         this.bodyLayerEl.appendChild(this.editing.inputEl);
       }
     }
@@ -727,21 +981,25 @@
         this.scrollEl.scrollTop = Math.max(0, cellBottom - viewH);
       }
 
+      // Frozen columns are always visible horizontally
+      if (cIdx < this.frozenColCount) return;
+
       const cellLeft = this.colLefts[cIdx];
       const cellRight = cellLeft + this.colWidths[cIdx];
-      const viewLeft = this.scrollEl.scrollLeft;
-      const viewW = this.scrollEl.clientWidth - ROW_NUM_W;
+      const viewLeft = this.scrollEl.scrollLeft + this.frozenWidth;
+      const viewW = this.scrollEl.clientWidth - ROW_NUM_W - this.frozenWidth;
 
       if (cellLeft < viewLeft) {
-        this.scrollEl.scrollLeft = cellLeft;
+        this.scrollEl.scrollLeft = Math.max(0, cellLeft - this.frozenWidth);
       } else if (cellRight > viewLeft + viewW) {
-        this.scrollEl.scrollLeft = Math.max(0, cellRight - viewW);
+        this.scrollEl.scrollLeft = Math.max(0, cellRight - this.frozenWidth - viewW);
       }
     }
 
     scrollToRealCell(realRowIndex, col1Based) {
       let fIdx = this.filteredRows.findIndex((r) => r.row_index === realRowIndex);
-      if (fIdx === -1 && this.searchQuery) {
+      if (fIdx === -1 && (this.searchQuery || this.columnFilters.size > 0)) {
+        this.columnFilters.clear();
         this.applyFilter("");
         fIdx = this.filteredRows.findIndex((r) => r.row_index === realRowIndex);
       }
@@ -749,12 +1007,12 @@
 
       const cIdx = Math.max(0, Math.min(this.headers.length - 1, col1Based - 1));
       const targetTop = Math.max(0, fIdx * ROW_H - (this.scrollEl.clientHeight - HEADER_H) / 2);
-      const targetLeft = Math.max(
-        0,
-        this.colLefts[cIdx] - (this.scrollEl.clientWidth - ROW_NUM_W) / 2
-      );
       this.scrollEl.scrollTop = targetTop;
-      this.scrollEl.scrollLeft = targetLeft;
+      if (cIdx >= this.frozenColCount) {
+        const usableW = Math.max(120, this.scrollEl.clientWidth - ROW_NUM_W - this.frozenWidth);
+        const targetLeft = Math.max(0, this.colLefts[cIdx] - this.frozenWidth - usableW / 2);
+        this.scrollEl.scrollLeft = targetLeft;
+      }
 
       this.flashedCells.set(`${realRowIndex}_${col1Based}`, Date.now() + 1400);
       this.selectCell(fIdx, cIdx, { scrollIntoView: false });
@@ -763,19 +1021,22 @@
 
     startInlineEdit(fIdx, cIdx, initialChar) {
       this.closePopover();
+      this.closeColFilterPopover();
       if (this.editing) this.commitInlineEdit();
       const rowObj = this.filteredRows[fIdx];
       if (!rowObj) return;
 
       const origVal = rowObj.values[cIdx] == null ? "" : String(rowObj.values[cIdx]);
+      const isFrozen = cIdx < this.frozenColCount;
       const input = document.createElement("input");
       input.type = "text";
       input.className = "inline-editor";
       input.value = initialChar !== undefined ? initialChar : origVal;
       input.style.top = fIdx * ROW_H + "px";
-      input.style.left = ROW_NUM_W + this.colLefts[cIdx] + "px";
+      input.style.left = (isFrozen ? this.scrollEl.scrollLeft : 0) + ROW_NUM_W + this.colLefts[cIdx] + "px";
       input.style.width = Math.max(this.colWidths[cIdx], 120) + "px";
       input.style.height = ROW_H + "px";
+      input.style.zIndex = "35";
 
       this.editing = {
         filteredIdx: fIdx,
@@ -925,7 +1186,9 @@
 
     _getCellViewportRect(fIdx, cIdx) {
       const scrollRect = this.scrollEl.getBoundingClientRect();
-      const left = scrollRect.left + ROW_NUM_W + this.colLefts[cIdx] - this.scrollEl.scrollLeft;
+      const isFrozen = cIdx < this.frozenColCount;
+      const left =
+        scrollRect.left + ROW_NUM_W + this.colLefts[cIdx] - (isFrozen ? 0 : this.scrollEl.scrollLeft);
       const top = scrollRect.top + HEADER_H + fIdx * ROW_H - this.scrollEl.scrollTop;
       return {
         left,
@@ -1001,14 +1264,335 @@
       if (this.popoverEl) this.popoverEl.classList.add("hidden");
     }
 
+    /* ==========================================================
+       EXCEL-STYLE PER-COLUMN FILTER & SORT POPOVER
+       ========================================================== */
+    _bindColFilterEvents() {
+      this.cfEl = document.getElementById("col-filter-popover");
+      this.cfTitleEl = document.getElementById("cf-title");
+      this.cfCloseBtn = document.getElementById("cf-close");
+      this.cfSortAscBtn = document.getElementById("cf-sort-asc");
+      this.cfSortDescBtn = document.getElementById("cf-sort-desc");
+      this.cfSearchEl = document.getElementById("cf-search");
+      this.cfSelectAllBtn = document.getElementById("cf-select-all");
+      this.cfDeselectAllBtn = document.getElementById("cf-deselect-all");
+      this.cfCountEl = document.getElementById("cf-count");
+      this.cfListEl = document.getElementById("cf-list");
+      this.cfClearBtn = document.getElementById("cf-clear");
+      this.cfCancelBtn = document.getElementById("cf-cancel");
+      this.cfApplyBtn = document.getElementById("cf-apply");
+
+      if (!this.cfEl) return;
+
+      this.cfCloseBtn.addEventListener("click", () => this.closeColFilterPopover());
+      this.cfCancelBtn.addEventListener("click", () => this.closeColFilterPopover());
+
+      this.cfSearchEl.addEventListener("input", () => {
+        if (this.colFilterState) this._renderColFilterList();
+      });
+
+      this.cfSearchEl.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          this.closeColFilterPopover();
+        }
+      });
+
+      this.cfSortAscBtn.addEventListener("click", () => {
+        if (!this.colFilterState) return;
+        const colIdx = this.colFilterState.colIdx;
+        if (this.sortState && this.sortState.colIdx === colIdx && this.sortState.dir === "asc") {
+          this.sortState = null;
+        } else {
+          this.sortState = { colIdx, dir: "asc" };
+        }
+        this.closeColFilterPopover();
+        this.applyFilter();
+      });
+
+      this.cfSortDescBtn.addEventListener("click", () => {
+        if (!this.colFilterState) return;
+        const colIdx = this.colFilterState.colIdx;
+        if (this.sortState && this.sortState.colIdx === colIdx && this.sortState.dir === "desc") {
+          this.sortState = null;
+        } else {
+          this.sortState = { colIdx, dir: "desc" };
+        }
+        this.closeColFilterPopover();
+        this.applyFilter();
+      });
+
+      this.cfSelectAllBtn.addEventListener("click", () => {
+        if (!this.colFilterState) return;
+        const visible = this._getFilteredColFilterItems();
+        visible.forEach((item) => this.colFilterState.selectedSet.add(item.val));
+        this._renderColFilterList();
+      });
+
+      this.cfDeselectAllBtn.addEventListener("click", () => {
+        if (!this.colFilterState) return;
+        const visible = this._getFilteredColFilterItems();
+        visible.forEach((item) => this.colFilterState.selectedSet.delete(item.val));
+        this._renderColFilterList();
+      });
+
+      this.cfClearBtn.addEventListener("click", () => {
+        if (!this.colFilterState) return;
+        const colIdx = this.colFilterState.colIdx;
+        this.columnFilters.delete(colIdx);
+        if (this.sortState && this.sortState.colIdx === colIdx) {
+          this.sortState = null;
+        }
+        this.closeColFilterPopover();
+        this.applyFilter();
+      });
+
+      this.cfApplyBtn.addEventListener("click", () => {
+        if (!this.colFilterState) return;
+        const { colIdx, allItems, selectedSet } = this.colFilterState;
+        if (selectedSet.size >= allItems.length) {
+          this.columnFilters.delete(colIdx);
+        } else {
+          this.columnFilters.set(colIdx, new Set(selectedSet));
+        }
+        this.closeColFilterPopover();
+        this.applyFilter();
+      });
+
+      document.addEventListener("mousedown", (e) => {
+        if (
+          this.colFilterState &&
+          !this.cfEl.contains(e.target) &&
+          !e.target.closest(".col-filter-btn")
+        ) {
+          this.closeColFilterPopover();
+        }
+      });
+    }
+
+    openColFilterPopover(colIdx, anchorEl) {
+      this.closePopover();
+      if (!this.cfEl) return;
+
+      const letter = this.colLetters[colIdx] || colIndexToLetter(colIdx + 1);
+      const title = this.headers[colIdx] || "";
+      this.cfTitleEl.textContent = `Lọc cột ${letter}: ${title}`;
+
+      // Collect unique values (respecting OTHER active column filters, just like Excel)
+      const units = this._groupRowsIntoUnits(this.allRows);
+      const needle = this.searchQuery ? normalizeText(this.searchQuery) : "";
+      const counts = new Map();
+
+      for (let i = 0; i < units.length; i++) {
+        const unit = units[i];
+        let passOther = true;
+        for (const [otherCol, allowedSet] of this.columnFilters.entries()) {
+          if (otherCol === colIdx) continue;
+          const hit = unit.some((row) => {
+            const v = row.values && row.values[otherCol] != null ? String(row.values[otherCol]).trim() : "";
+            return allowedSet.has(v);
+          });
+          if (!hit) {
+            passOther = false;
+            break;
+          }
+        }
+        if (!passOther) continue;
+        if (needle) {
+          const hitSearch = unit.some((row) =>
+            (row.values || []).some((v) => normalizeText(v).includes(needle))
+          );
+          if (!hitSearch) continue;
+        }
+
+        // For paired KetQua rows, count unique values per unit
+        const unitVals = new Set();
+        if (this.meta.paired_mode && unit.length === 2) {
+          const vEven = unit[0].values && unit[0].values[colIdx] != null ? String(unit[0].values[colIdx]).trim() : "";
+          const vOdd = unit[1].values && unit[1].values[colIdx] != null ? String(unit[1].values[colIdx]).trim() : "";
+          if (colIdx >= 11 && colIdx <= 70) {
+            // Schedule columns: include date (even) and technician (odd) if non-empty
+            if (vEven) unitVals.add(vEven);
+            if (vOdd) unitVals.add(vOdd);
+            if (unitVals.size === 0) unitVals.add("");
+          } else {
+            unitVals.add(vEven);
+          }
+        } else {
+          const v = unit[0].values && unit[0].values[colIdx] != null ? String(unit[0].values[colIdx]).trim() : "";
+          unitVals.add(v);
+        }
+
+        unitVals.forEach((v) => {
+          counts.set(v, (counts.get(v) || 0) + 1);
+        });
+      }
+
+      const allItems = Array.from(counts.entries())
+        .map(([val, count]) => ({ val, count }))
+        .sort((a, b) => this._compareCellValues(a.val, b.val));
+
+      const existingFilter = this.columnFilters.get(colIdx);
+      const selectedSet = existingFilter
+        ? new Set(allItems.filter((it) => existingFilter.has(it.val)).map((it) => it.val))
+        : new Set(allItems.map((it) => it.val));
+
+      this.colFilterState = {
+        colIdx,
+        allItems,
+        selectedSet,
+      };
+
+      this.cfSortAscBtn.classList.toggle(
+        "active",
+        !!(this.sortState && this.sortState.colIdx === colIdx && this.sortState.dir === "asc")
+      );
+      this.cfSortDescBtn.classList.toggle(
+        "active",
+        !!(this.sortState && this.sortState.colIdx === colIdx && this.sortState.dir === "desc")
+      );
+
+      this.cfSearchEl.value = "";
+      this._renderColFilterList();
+
+      const rect = anchorEl.getBoundingClientRect();
+      this.cfEl.classList.remove("hidden");
+      const popW = 286;
+      const popH = Math.min(430, this.cfEl.offsetHeight || 380);
+      let left = rect.left - popW + rect.width;
+      if (left < 10) left = Math.max(10, rect.left);
+      if (left + popW > window.innerWidth - 10) {
+        left = Math.max(10, window.innerWidth - popW - 10);
+      }
+      let top = rect.bottom + 4;
+      if (top + popH > window.innerHeight - 10) {
+        top = Math.max(10, window.innerHeight - popH - 10);
+      }
+      this.cfEl.style.left = left + "px";
+      this.cfEl.style.top = top + "px";
+
+      setTimeout(() => this.cfSearchEl.focus(), 10);
+    }
+
+    _getFilteredColFilterItems() {
+      const st = this.colFilterState;
+      if (!st) return [];
+      const q = normalizeText(this.cfSearchEl.value.trim());
+      if (!q) return st.allItems;
+      return st.allItems.filter((it) => {
+        const label = it.val === "" ? "(trống)" : it.val;
+        return normalizeText(label).includes(q);
+      });
+    }
+
+    _renderColFilterList() {
+      const st = this.colFilterState;
+      if (!st) return;
+      const items = this._getFilteredColFilterItems();
+      this.cfCountEl.textContent = `${st.selectedSet.size}/${st.allItems.length} giá trị`;
+
+      if (items.length === 0) {
+        this.cfListEl.innerHTML = `<div class="popover-empty">Không có giá trị phù hợp</div>`;
+        return;
+      }
+
+      let html = "";
+      const limit = Math.min(items.length, 500);
+      for (let i = 0; i < limit; i++) {
+        const it = items[i];
+        const checked = st.selectedSet.has(it.val) ? "checked" : "";
+        const isBlank = it.val === "";
+        const label = isBlank ? "(Trống)" : it.val;
+        html +=
+          `<label class="cf-item">` +
+          `<input type="checkbox" data-val="${escapeHtml(it.val)}" ${checked} />` +
+          `<span class="cf-item-label${isBlank ? " is-blank" : ""}" title="${escapeHtml(label)}">${escapeHtml(label)}</span>` +
+          `<span class="cf-item-cnt">${it.count}</span>` +
+          `</label>`;
+      }
+      if (items.length > limit) {
+        html += `<div class="popover-empty">Hiển thị ${limit}/${items.length} — nhập từ khóa để thu hẹp</div>`;
+      }
+      this.cfListEl.innerHTML = html;
+
+      this.cfListEl.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+        cb.addEventListener("change", () => {
+          const val = cb.dataset.val;
+          if (cb.checked) st.selectedSet.add(val);
+          else st.selectedSet.delete(val);
+          this.cfCountEl.textContent = `${st.selectedSet.size}/${st.allItems.length} giá trị`;
+        });
+      });
+    }
+
+    closeColFilterPopover() {
+      this.colFilterState = null;
+      if (this.cfEl) this.cfEl.classList.add("hidden");
+    }
+
+    /* ==========================================================
+       CLIPBOARD: COPY CELL & COPY ALL GRID DATA
+       ========================================================== */
+    _writeClipboard(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).catch(() => this._fallbackCopy(text));
+      }
+      return Promise.resolve(this._fallbackCopy(text));
+    }
+
+    _fallbackCopy(text) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.top = "-9999px";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+      } catch (_) {}
+      ta.remove();
+    }
+
     _copySelectedCell() {
       const info = this.getSelectedCellInfo();
       if (!info) return;
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(info.value).catch(() => {});
-      }
+      this._writeClipboard(info.value);
       if (this.cb.onToast) {
         this.cb.onToast(`Đã sao chép ô ${info.address}`, "info");
+      }
+    }
+
+    copyAllData(includeHeaders) {
+      const cols = this.headers.length;
+      const rows = this.filteredRows;
+      if (cols === 0) return;
+
+      const sanitize = (v) =>
+        String(v == null ? "" : v)
+          .replace(/\r\n/g, " ")
+          .replace(/[\r\n\t]/g, " ");
+
+      const lines = [];
+      if (includeHeaders !== false) {
+        lines.push(this.headers.map(sanitize).join("\t"));
+      }
+      for (let r = 0; r < rows.length; r++) {
+        const vals = rows[r].values || [];
+        const rowCells = new Array(cols);
+        for (let c = 0; c < cols; c++) {
+          rowCells[c] = sanitize(vals[c]);
+        }
+        lines.push(rowCells.join("\t"));
+      }
+
+      const tsv = lines.join("\n");
+      this._writeClipboard(tsv);
+      if (this.cb.onToast) {
+        this.cb.onToast(
+          `Đã sao chép toàn bộ ${rows.length} dòng × ${cols} cột (kèm tiêu đề) — dán trực tiếp vào Excel / Google Sheets!`,
+          "success"
+        );
       }
     }
 

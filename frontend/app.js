@@ -33,6 +33,10 @@
       this.addRowLabel = document.getElementById("btn-add-row-label");
       this.deleteRowBtn = document.getElementById("btn-delete-row");
       this.refreshBtn = document.getElementById("btn-refresh");
+      this.copyAllBtn = document.getElementById("btn-copy-all");
+      this.freezeColsSelect = document.getElementById("freeze-cols-select");
+      this.clearColFiltersBtn = document.getElementById("btn-clear-col-filters");
+      this.activeFilterCountEl = document.getElementById("active-filter-count");
       this.searchInput = document.getElementById("sheet-search");
       this.searchCount = document.getElementById("search-count");
       this.searchClear = document.getElementById("search-clear");
@@ -44,6 +48,7 @@
         onSelectCell: (info) => this._onSelectCell(info),
         onCommitCell: (row, col, val) => this._onCommitCell(row, col, val),
         onBatchCommitCells: (edits) => this._onBatchCommitCells(edits),
+        onFilterChange: (summary) => this._onFilterChange(summary),
         onToast: (msg, type) => this.toast(msg, type),
       });
 
@@ -118,6 +123,29 @@
       this.refreshBtn.addEventListener("click", () => {
         if (this.activeSheet) this.loadSheet(this.activeSheet, true);
       });
+      if (this.copyAllBtn) {
+        this.copyAllBtn.addEventListener("click", () => {
+          this.grid.copyAllData(true);
+        });
+      }
+      if (this.freezeColsSelect) {
+        this.freezeColsSelect.addEventListener("change", () => {
+          const n = parseInt(this.freezeColsSelect.value, 10) || 0;
+          const actual = this.grid.setFrozenColCount(n);
+          this.toast(
+            actual > 0
+              ? `Đã cố định ${actual} cột đầu bên trái khi cuộn ngang`
+              : "Đã tắt cố định cột bên trái",
+            "info"
+          );
+        });
+      }
+      if (this.clearColFiltersBtn) {
+        this.clearColFiltersBtn.addEventListener("click", () => {
+          this.grid.clearAllColumnFilters();
+          this.toast("Đã xóa toàn bộ bộ lọc cột", "info");
+        });
+      }
       document.getElementById("btn-workload-toggle").addEventListener("click", () => {
         this.workloadDrawer.toggle();
       });
@@ -302,10 +330,13 @@
           this.grid.setHighlights(this.workloadHighlights);
         }
 
-        // Update toolbar labels
+        // Update toolbar labels & freeze dropdown
         const paired = !!this.activeSheetMeta.paired_mode;
         this.addRowLabel.textContent = paired ? "Thêm cặp dòng" : "Thêm dòng";
         this.sheetStats.textContent = `${this.activeSheetMeta.total_rows || 0} dòng × ${this.activeSheetMeta.total_cols || 0} cột`;
+        if (this.freezeColsSelect) {
+          this.freezeColsSelect.value = String(this.grid.frozenColCount || 0);
+        }
 
         if ((sheetData.rows || []).length === 0) {
           this.gridEmpty.classList.remove("hidden");
@@ -321,8 +352,25 @@
     _applySearch() {
       const q = this.searchInput.value.trim();
       this.searchClear.classList.toggle("hidden", !q);
-      const res = this.grid.applyFilter(q);
-      this.searchCount.textContent = q ? `${res.filtered}/${res.total}` : "";
+      this.grid.applyFilter(q);
+    }
+
+    _onFilterChange(summary) {
+      if (!summary) return;
+      const totalCols = this.grid.headers.length;
+      const hasAnyFilter =
+        (summary.activeColFilters || 0) > 0 || !!this.grid.searchQuery;
+      if (this.clearColFiltersBtn && this.activeFilterCountEl) {
+        const count = (summary.activeColFilters || 0) + (summary.sortState ? 1 : 0);
+        this.activeFilterCountEl.textContent = String(count);
+        this.clearColFiltersBtn.classList.toggle("hidden", count === 0);
+      }
+      this.searchCount.textContent = hasAnyFilter
+        ? `${summary.filtered}/${summary.total}`
+        : "";
+      this.sheetStats.textContent = hasAnyFilter
+        ? `${summary.filtered}/${summary.total} dòng × ${totalCols} cột`
+        : `${summary.total} dòng × ${totalCols} cột`;
     }
 
     _onSelectCell(info) {
