@@ -560,11 +560,18 @@ async def api_bc_download(request: Request) -> StreamingResponse:
 # Frontend Static Serving (Graceful if frontend/ is still being built)
 # =============================================================================
 
+NO_CACHE_HEADERS = {
+    "Cache-Control": "no-cache, no-store, must-revalidate",
+    "Pragma": "no-cache",
+    "Expires": "0",
+}
+
+
 @app.get("/")
 def serve_index():
     index_file = FRONTEND_DIR / "index.html"
     if index_file.exists():
-        return FileResponse(index_file)
+        return FileResponse(index_file, headers=NO_CACHE_HEADERS)
     return JSONResponse(
         {
             "status": "ok",
@@ -581,8 +588,8 @@ def serve_frontend_asset(full_path: str):
         target = (FRONTEND_DIR / full_path).resolve()
         if str(target).startswith(str(FRONTEND_DIR.resolve())) and target.is_file():
             media_type, _ = mimetypes.guess_type(str(target))
-            return FileResponse(target, media_type=media_type)
+            return FileResponse(target, media_type=media_type, headers=NO_CACHE_HEADERS)
         index_file = FRONTEND_DIR / "index.html"
         if index_file.exists():
-            return FileResponse(index_file)
+            return FileResponse(index_file, headers=NO_CACHE_HEADERS)
     raise HTTPException(status_code=404, detail="Not found.")
