@@ -84,6 +84,9 @@
 
       this.selectedFilteredIdx = -1;
       this.selectedColIdx = -1; // 0-based
+      this.selEndRow = -1;
+      this.selEndCol = -1;
+      this._dragMode = null; // null | 'cell' | 'row' | 'col'
 
       this.editing = null; // { filteredIdx, colIdx, rowIndex, col1Based, inputEl, origVal }
       this.popoverState = null;
@@ -203,21 +206,84 @@
           if (this.editing) this.commitInlineEdit();
           const fIdx = parseInt(cellEl.dataset.fidx, 10);
           const cIdx = parseInt(cellEl.dataset.col, 10);
-          this.selectCell(fIdx, cIdx, { scrollIntoView: false });
+          if (e.shiftKey && this.selectedFilteredIdx >= 0 && this.selectedColIdx >= 0) {
+            e.preventDefault();
+            this.extendSelection(fIdx, cIdx, { scrollIntoView: false });
+          } else {
+            this.selectCell(fIdx, cIdx, { scrollIntoView: false });
+          }
+          this._dragMode = "cell";
           this.scrollEl.focus({ preventScroll: true });
           return;
         }
 
         const rowNumEl = e.target.closest(".grid-row-num");
         if (rowNumEl) {
+          e.preventDefault();
           this.closePopover();
           this.closeColFilterPopover();
           this.setAllSelected(false);
           if (this.editing) this.commitInlineEdit();
           const fIdx = parseInt(rowNumEl.dataset.fidx, 10);
-          this.selectCell(fIdx, Math.max(0, this.selectedColIdx), { scrollIntoView: false });
+          const lastCol = Math.max(0, this.headers.length - 1);
+          if (e.shiftKey && this.selectedFilteredIdx >= 0) {
+            this.selectedColIdx = 0;
+            this.extendSelection(fIdx, lastCol, { scrollIntoView: false });
+          } else {
+            this.selectRange(fIdx, 0, fIdx, lastCol, { scrollIntoView: false });
+          }
+          this._dragMode = "row";
           this.scrollEl.focus({ preventScroll: true });
+          return;
         }
+
+        const colHdrEl = e.target.closest(".grid-col-header");
+        if (colHdrEl) {
+          e.preventDefault();
+          this.closePopover();
+          this.closeColFilterPopover();
+          this.setAllSelected(false);
+          if (this.editing) this.commitInlineEdit();
+          const resizerEl = colHdrEl.querySelector(".col-resizer");
+          const cIdx = resizerEl ? parseInt(resizerEl.dataset.col, 10) : -1;
+          const lastRow = Math.max(0, this.filteredRows.length - 1);
+          if (cIdx >= 0 && this.filteredRows.length > 0) {
+            if (e.shiftKey && this.selectedColIdx >= 0) {
+              this.selectedFilteredIdx = 0;
+              this.extendSelection(lastRow, cIdx, { scrollIntoView: false });
+            } else {
+              this.selectRange(0, cIdx, lastRow, cIdx, { scrollIntoView: false });
+            }
+            this._dragMode = "col";
+            this.scrollEl.focus({ preventScroll: true });
+          }
+        }
+      });
+
+      // Drag-to-select rectangular range (like Excel / Google Sheets)
+      window.addEventListener("mousemove", (e) => {
+        if (!this._dragMode) return;
+        const pos = this._pointToCell(e.clientX, e.clientY);
+        if (!pos) return;
+        if (this._dragMode === "cell") {
+          if (pos.fIdx !== this.selEndRow || pos.cIdx !== this.selEndCol) {
+            this.extendSelection(pos.fIdx, pos.cIdx, { scrollIntoView: false });
+          }
+        } else if (this._dragMode === "row") {
+          const lastCol = Math.max(0, this.headers.length - 1);
+          if (pos.fIdx !== this.selEndRow || lastCol !== this.selEndCol) {
+            this.extendSelection(pos.fIdx, lastCol, { scrollIntoView: false });
+          }
+        } else if (this._dragMode === "col") {
+          const lastRow = Math.max(0, this.filteredRows.length - 1);
+          if (lastRow !== this.selEndRow || pos.cIdx !== this.selEndCol) {
+            this.extendSelection(lastRow, pos.cIdx, { scrollIntoView: false });
+          }
+        }
+      });
+
+      window.addEventListener("mouseup", () => {
+        this._dragMode = null;
       });
 
       // Double-click to edit or open dropdown
@@ -284,19 +350,43 @@
         if (e.key === "ArrowUp") {
           e.preventDefault();
           this.setAllSelected(false);
-          this.selectCell(Math.max(0, this.selectedFilteredIdx - 1), this.selectedColIdx);
+          if (e.shiftKey) {
+            const curR = this.selEndRow >= 0 ? this.selEndRow : this.selectedFilteredIdx;
+            const curC = this.selEndCol >= 0 ? this.selEndCol : this.selectedColIdx;
+            this.extendSelection(Math.max(0, curR - 1), curC);
+          } else {
+            this.selectCell(Math.max(0, this.selectedFilteredIdx - 1), this.selectedColIdx);
+          }
         } else if (e.key === "ArrowDown") {
           e.preventDefault();
           this.setAllSelected(false);
-          this.selectCell(Math.min(maxRow, this.selectedFilteredIdx + 1), this.selectedColIdx);
+          if (e.shiftKey) {
+            const curR = this.selEndRow >= 0 ? this.selEndRow : this.selectedFilteredIdx;
+            const curC = this.selEndCol >= 0 ? this.selEndCol : this.selectedColIdx;
+            this.extendSelection(Math.min(maxRow, curR + 1), curC);
+          } else {
+            this.selectCell(Math.min(maxRow, this.selectedFilteredIdx + 1), this.selectedColIdx);
+          }
         } else if (e.key === "ArrowLeft") {
           e.preventDefault();
           this.setAllSelected(false);
-          this.selectCell(this.selectedFilteredIdx, Math.max(0, this.selectedColIdx - 1));
+          if (e.shiftKey) {
+            const curR = this.selEndRow >= 0 ? this.selEndRow : this.selectedFilteredIdx;
+            const curC = this.selEndCol >= 0 ? this.selEndCol : this.selectedColIdx;
+            this.extendSelection(curR, Math.max(0, curC - 1));
+          } else {
+            this.selectCell(this.selectedFilteredIdx, Math.max(0, this.selectedColIdx - 1));
+          }
         } else if (e.key === "ArrowRight") {
           e.preventDefault();
           this.setAllSelected(false);
-          this.selectCell(this.selectedFilteredIdx, Math.min(maxCol, this.selectedColIdx + 1));
+          if (e.shiftKey) {
+            const curR = this.selEndRow >= 0 ? this.selEndRow : this.selectedFilteredIdx;
+            const curC = this.selEndCol >= 0 ? this.selEndCol : this.selectedColIdx;
+            this.extendSelection(curR, Math.min(maxCol, curC + 1));
+          } else {
+            this.selectCell(this.selectedFilteredIdx, Math.min(maxCol, this.selectedColIdx + 1));
+          }
         } else if (e.key === "Tab") {
           e.preventDefault();
           this.setAllSelected(false);
@@ -736,10 +826,66 @@
       return ans;
     }
 
-    _renderColHeaderHtml(c, isFrozen, isLastFrozen) {
+    getSelectionBounds() {
+      if (this.selectedFilteredIdx < 0 || this.selectedColIdx < 0) return null;
+      const er = this.selEndRow >= 0 ? this.selEndRow : this.selectedFilteredIdx;
+      const ec = this.selEndCol >= 0 ? this.selEndCol : this.selectedColIdx;
+      const maxR = Math.max(0, this.filteredRows.length - 1);
+      const maxC = Math.max(0, this.headers.length - 1);
+      const r1 = Math.max(0, Math.min(maxR, Math.min(this.selectedFilteredIdx, er)));
+      const r2 = Math.max(0, Math.min(maxR, Math.max(this.selectedFilteredIdx, er)));
+      const c1 = Math.max(0, Math.min(maxC, Math.min(this.selectedColIdx, ec)));
+      const c2 = Math.max(0, Math.min(maxC, Math.max(this.selectedColIdx, ec)));
+      return {
+        r1,
+        r2,
+        c1,
+        c2,
+        isMulti: r2 > r1 || c2 > c1,
+      };
+    }
+
+    _pointToCell(clientX, clientY) {
+      if (this.filteredRows.length === 0 || this.headers.length === 0) return null;
+      const rect = this.scrollEl.getBoundingClientRect();
+      const relY = clientY - rect.top - HEADER_H + this.scrollEl.scrollTop;
+      const fIdx = Math.max(
+        0,
+        Math.min(this.filteredRows.length - 1, Math.floor(relY / ROW_H))
+      );
+
+      const relXFromGrid = clientX - rect.left - ROW_NUM_W;
+      let targetX;
+      if (this.frozenColCount > 0 && relXFromGrid < this.frozenWidth) {
+        targetX = Math.max(0, relXFromGrid);
+      } else {
+        targetX = Math.max(0, relXFromGrid + this.scrollEl.scrollLeft);
+      }
+
+      // Binary search column index for targetX
+      let lo = 0;
+      let hi = this.colLefts.length - 1;
+      let cIdx = hi;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (targetX < this.colLefts[mid]) {
+          hi = mid - 1;
+        } else if (targetX >= this.colLefts[mid] + this.colWidths[mid]) {
+          lo = mid + 1;
+        } else {
+          cIdx = mid;
+          break;
+        }
+      }
+      if (targetX <= 0) cIdx = 0;
+      return { fIdx, cIdx };
+    }
+
+    _renderColHeaderHtml(c, isFrozen, isLastFrozen, bounds) {
       const left = this.colLefts[c];
       const w = this.colWidths[c];
-      const activeCls = c === this.selectedColIdx ? " active-col" : "";
+      const inColRange = bounds && c >= bounds.c1 && c <= bounds.c2;
+      const activeCls = inColRange ? " active-col" : "";
       const frozenCls = isFrozen ? (isLastFrozen ? " frozen-col frozen-last" : " frozen-col") : "";
       const letter = this.colLetters[c] || colIndexToLetter(c + 1);
       const title = this.headers[c] || "";
@@ -762,7 +908,7 @@
       );
     }
 
-    _renderCellHtml(r, realRow, c, vals, now, statusColors, isPhanCong, isFrozen, isLastFrozen) {
+    _renderCellHtml(r, realRow, c, vals, now, statusColors, isPhanCong, isFrozen, isLastFrozen, bounds) {
       const col1 = c + 1;
       const rawVal = vals[c] == null ? "" : String(vals[c]);
       const left = ROW_NUM_W + this.colLefts[c];
@@ -772,6 +918,13 @@
       if (isFrozen) cls += isLastFrozen ? " frozen-col frozen-last" : " frozen-col";
       if (r === this.selectedFilteredIdx && c === this.selectedColIdx) {
         cls += " selected";
+      }
+      if (bounds && bounds.isMulti && r >= bounds.r1 && r <= bounds.r2 && c >= bounds.c1 && c <= bounds.c2) {
+        cls += " in-range";
+        if (r === bounds.r1) cls += " range-top";
+        if (r === bounds.r2) cls += " range-bottom";
+        if (c === bounds.c1) cls += " range-left";
+        if (c === bounds.c2) cls += " range-right";
       }
 
       const ddInfo = this.getDropdownInfo(realRow, col1);
@@ -839,16 +992,18 @@
       }
       endCol = Math.min(totalCols - 1, endCol + OVERSCAN_COLS);
 
+      const bounds = this.getSelectionBounds();
+
       // 1. Render frozen + visible scrollable column headers
       let frozenHdrHtml = "";
       for (let c = 0; c < freezeN; c++) {
-        frozenHdrHtml += this._renderColHeaderHtml(c, true, c === freezeN - 1);
+        frozenHdrHtml += this._renderColHeaderHtml(c, true, c === freezeN - 1, bounds);
       }
       this.headerFrozenCellsEl.innerHTML = frozenHdrHtml;
 
       let hdrHtml = "";
       for (let c = startCol; c <= endCol; c++) {
-        hdrHtml += this._renderColHeaderHtml(c, false, false);
+        hdrHtml += this._renderColHeaderHtml(c, false, false, bounds);
       }
       this.headerCellsEl.innerHTML = hdrHtml;
 
@@ -870,7 +1025,8 @@
             ? " paired-even"
             : " paired-odd"
           : "";
-        const activeRowCls = r === this.selectedFilteredIdx ? " active-row" : "";
+        const activeRowCls =
+          bounds && r >= bounds.r1 && r <= bounds.r2 ? " active-row" : "";
         const vals = rowObj.values || [];
 
         rowsHtml +=
@@ -888,7 +1044,8 @@
             statusColors,
             isPhanCong,
             true,
-            c === freezeN - 1
+            c === freezeN - 1,
+            bounds
           );
         }
         rowsHtml += `</div>`;
@@ -903,7 +1060,8 @@
             statusColors,
             isPhanCong,
             false,
-            false
+            false,
+            bounds
           );
         }
         rowsHtml += `</div>`;
@@ -933,6 +1091,8 @@
 
       this.selectedFilteredIdx = filteredIdx;
       this.selectedColIdx = colIdx;
+      this.selEndRow = filteredIdx;
+      this.selEndCol = colIdx;
 
       if (options.scrollIntoView) {
         this._ensureCellVisible(filteredIdx, colIdx);
@@ -942,6 +1102,40 @@
 
       const info = this.getSelectedCellInfo();
       if (this.cb.onSelectCell) this.cb.onSelectCell(info);
+    }
+
+    selectRange(startRow, startCol, endRow, endCol, opts) {
+      const options = Object.assign({ scrollIntoView: true }, opts || {});
+      const maxR = this.filteredRows.length - 1;
+      const maxC = this.headers.length - 1;
+      if (maxR < 0 || maxC < 0) return;
+
+      this.selectedFilteredIdx = Math.max(0, Math.min(maxR, startRow));
+      this.selectedColIdx = Math.max(0, Math.min(maxC, startCol));
+      this.selEndRow = Math.max(0, Math.min(maxR, endRow));
+      this.selEndCol = Math.max(0, Math.min(maxC, endCol));
+
+      if (options.scrollIntoView) {
+        this._ensureCellVisible(this.selEndRow, this.selEndCol);
+      }
+      this.renderViewport();
+      if (this.cb.onSelectCell) this.cb.onSelectCell(this.getSelectedCellInfo());
+    }
+
+    extendSelection(endRow, endCol, opts) {
+      const options = Object.assign({ scrollIntoView: true }, opts || {});
+      const maxR = this.filteredRows.length - 1;
+      const maxC = this.headers.length - 1;
+      if (maxR < 0 || maxC < 0) return;
+
+      this.selEndRow = Math.max(0, Math.min(maxR, endRow));
+      this.selEndCol = Math.max(0, Math.min(maxC, endCol));
+
+      if (options.scrollIntoView) {
+        this._ensureCellVisible(this.selEndRow, this.selEndCol);
+      }
+      this.renderViewport();
+      if (this.cb.onSelectCell) this.cb.onSelectCell(this.getSelectedCellInfo());
     }
 
     getSelectedCellInfo() {
@@ -955,13 +1149,22 @@
           ? ""
           : String(rowObj.values[this.selectedColIdx]);
       const ddInfo = this.getDropdownInfo(rowObj.row_index, col1);
+      const bounds = this.getSelectionBounds();
+      let address = `${colLetter}${rowObj.row_index}`;
+      if (bounds && bounds.isMulti) {
+        const startRowReal = this.filteredRows[bounds.r1].row_index;
+        const endRowReal = this.filteredRows[bounds.r2].row_index;
+        const c1L = this.colLetters[bounds.c1] || colIndexToLetter(bounds.c1 + 1);
+        const c2L = this.colLetters[bounds.c2] || colIndexToLetter(bounds.c2 + 1);
+        address = `${c1L}${startRowReal}:${c2L}${endRowReal}`;
+      }
       return {
         filteredIdx: this.selectedFilteredIdx,
         colIdx: this.selectedColIdx,
         rowIndex: rowObj.row_index,
         col1Based: col1,
         colLetter,
-        address: `${colLetter}${rowObj.row_index}`,
+        address,
         header: this.headers[this.selectedColIdx] || "",
         value: val,
         hasDropdown: !!ddInfo,
@@ -1110,9 +1313,32 @@
     }
 
     _clearSelectedCell() {
-      const info = this.getSelectedCellInfo();
-      if (!info || info.value === "") return;
-      this._commitValue(info.rowIndex, info.col1Based, "");
+      const bounds = this.getSelectionBounds();
+      if (!bounds) return;
+      if (!bounds.isMulti) {
+        const info = this.getSelectedCellInfo();
+        if (!info || info.value === "") return;
+        this._commitValue(info.rowIndex, info.col1Based, "");
+        return;
+      }
+
+      const edits = [];
+      for (let r = bounds.r1; r <= bounds.r2; r++) {
+        const rowObj = this.filteredRows[r];
+        if (!rowObj) continue;
+        for (let c = bounds.c1; c <= bounds.c2; c++) {
+          const cur = rowObj.values && rowObj.values[c] != null ? String(rowObj.values[c]) : "";
+          if (cur !== "") {
+            rowObj.values[c] = "";
+            edits.push({ row: rowObj.row_index, col: c + 1, value: "" });
+          }
+        }
+      }
+      if (edits.length > 0) {
+        this.renderViewport();
+        if (this.cb.onSelectCell) this.cb.onSelectCell(this.getSelectedCellInfo());
+        if (this.cb.onBatchCommitCells) this.cb.onBatchCommitCells(edits);
+      }
     }
 
     _commitValue(rowIndex, col1Based, newValue) {
@@ -1555,11 +1781,44 @@
     }
 
     _copySelectedCell() {
+      const bounds = this.getSelectionBounds();
+      if (!bounds) return;
+
+      if (!bounds.isMulti) {
+        const info = this.getSelectedCellInfo();
+        if (!info) return;
+        this._writeClipboard(info.value);
+        if (this.cb.onToast) {
+          this.cb.onToast(`Đã sao chép ô ${info.address}`, "info");
+        }
+        return;
+      }
+
+      const sanitize = (v) =>
+        String(v == null ? "" : v)
+          .replace(/\r\n/g, " ")
+          .replace(/[\r\n\t]/g, " ");
+
+      const lines = [];
+      for (let r = bounds.r1; r <= bounds.r2; r++) {
+        const rowObj = this.filteredRows[r];
+        const vals = (rowObj && rowObj.values) || [];
+        const cols = [];
+        for (let c = bounds.c1; c <= bounds.c2; c++) {
+          cols.push(sanitize(vals[c]));
+        }
+        lines.push(cols.join("\t"));
+      }
+
+      this._writeClipboard(lines.join("\n"));
+      const rCount = bounds.r2 - bounds.r1 + 1;
+      const cCount = bounds.c2 - bounds.c1 + 1;
       const info = this.getSelectedCellInfo();
-      if (!info) return;
-      this._writeClipboard(info.value);
       if (this.cb.onToast) {
-        this.cb.onToast(`Đã sao chép ô ${info.address}`, "info");
+        this.cb.onToast(
+          `Đã sao chép vùng ${info ? info.address : ""} (${rCount} dòng × ${cCount} cột)`,
+          "success"
+        );
       }
     }
 

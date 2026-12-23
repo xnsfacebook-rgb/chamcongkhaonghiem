@@ -1893,6 +1893,31 @@ html, body {
   color: #ffffff;
 }
 
+/* Multi-cell Drag / Shift Range Selection (Excel / Google Sheets style) */
+.grid-cell.in-range {
+  background-color: rgba(26, 115, 232, 0.14) !important;
+}
+
+.grid-cell.in-range.selected {
+  background-color: rgba(26, 115, 232, 0.22) !important;
+}
+
+.grid-cell.range-top {
+  border-top: 1.5px solid var(--select-blue) !important;
+}
+
+.grid-cell.range-bottom {
+  border-bottom: 1.5px solid var(--select-blue) !important;
+}
+
+.grid-cell.range-left {
+  border-left: 1.5px solid var(--select-blue) !important;
+}
+
+.grid-cell.range-right {
+  border-right: 1.5px solid var(--select-blue) !important;
+}
+
 /* Excel Column Filter Trigger Button on Header */
 .grid-col-header {
   padding-right: 24px;
