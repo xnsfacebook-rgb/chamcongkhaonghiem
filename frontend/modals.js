@@ -196,9 +196,16 @@
       this.yellowEl = document.getElementById("wl-yellow-count");
       this.listEl = document.getElementById("wl-list");
       this.badgeEl = document.getElementById("workload-badge");
+      this.fromDateEl = document.getElementById("wl-from-date");
+      this.toDateEl = document.getElementById("wl-to-date");
+      this.presetMonthBtn = document.getElementById("wl-preset-month");
+      this.presetKyBcBtn = document.getElementById("wl-preset-kybc");
+      this.clearDateBtn = document.getElementById("wl-date-clear");
 
       this.data = null;
       this.filter = "all";
+      this.fromDate = "";
+      this.toDate = "";
 
       this._bind();
     }
@@ -210,6 +217,45 @@
       document.getElementById("wl-btn-temp").addEventListener("click", () => this.applyMode("temp_table"));
       document.getElementById("wl-btn-violations").addEventListener("click", () => this.applyMode("violations"));
       document.getElementById("wl-btn-clear").addEventListener("click", () => this.applyMode("clear"));
+
+      const onDateChange = () => {
+        this.fromDate = (this.fromDateEl && this.fromDateEl.value) || "";
+        this.toDate = (this.toDateEl && this.toDateEl.value) || "";
+        this._renderList();
+      };
+      if (this.fromDateEl) this.fromDateEl.addEventListener("change", onDateChange);
+      if (this.toDateEl) this.toDateEl.addEventListener("change", onDateChange);
+
+      const fmtIso = (d) =>
+        `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+      if (this.presetMonthBtn) {
+        this.presetMonthBtn.addEventListener("click", () => {
+          const now = new Date();
+          const start = new Date(now.getFullYear(), now.getMonth(), 1);
+          const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+          this.fromDateEl.value = fmtIso(start);
+          this.toDateEl.value = fmtIso(end);
+          onDateChange();
+        });
+      }
+      if (this.presetKyBcBtn) {
+        this.presetKyBcBtn.addEventListener("click", () => {
+          const now = new Date();
+          const start = new Date(now.getFullYear(), now.getMonth() - 1, 21);
+          const end = new Date(now.getFullYear(), now.getMonth(), 20);
+          this.fromDateEl.value = fmtIso(start);
+          this.toDateEl.value = fmtIso(end);
+          onDateChange();
+        });
+      }
+      if (this.clearDateBtn) {
+        this.clearDateBtn.addEventListener("click", () => {
+          if (this.fromDateEl) this.fromDateEl.value = "";
+          if (this.toDateEl) this.toDateEl.value = "";
+          onDateChange();
+        });
+      }
 
       this.el.querySelectorAll(".wl-chip").forEach((chip) => {
         chip.addEventListener("click", () => {
@@ -244,19 +290,10 @@
       try {
         const res = await ISATS.api.analyzeWorkload();
         this.data = res;
-
-        const total = res.warning_count || 0;
-        this.totalEl.textContent = total;
-        this.redEl.textContent = res.cross_province_count || 0;
-        this.yellowEl.textContent = res.overload_count || 0;
-
-        this.badgeEl.textContent = total;
-        this.badgeEl.classList.toggle("hidden", total === 0);
-
-        this.app.applyWorkloadHighlights(res.cell_highlights || {});
         this._renderList();
 
         if (showToast) {
+          const total = res.warning_count || 0;
           this.app.toast(
             `Phân tích xong: ${total} cảnh báo (${res.cross_province_count || 0} khác tỉnh, ${res.overload_count || 0} quá tải)`,
             total > 0 ? "warn" : "success"
@@ -288,17 +325,82 @@
       }
     }
 
+    _getViolationIsoDate(v) {
+      if (v.date_key && /^\d{4}-\d{2}-\d{2}$/.test(v.date_key)) return v.date_key;
+      return dmyToIso(v.date || v.ngay || "");
+    }
+
+    _isCrossViolation(v) {
+      const t = String(v.type || v.level || v.violation_type || v.alert_type || "").toLowerCase();
+      return (
+        v.is_cross_province === true ||
+        t.includes("cross") ||
+        t.includes("province") ||
+        t.includes("red") ||
+        t.includes("tỉnh")
+      );
+    }
+
+    _syncHighlightsForViolations(dateFiltered) {
+      const allHighlights = (this.data && this.data.cell_highlights) || {};
+      if (!this.fromDate && !this.toDate) {
+        this.app.applyWorkloadHighlights(allHighlights);
+        return;
+      }
+      const allowedKeys = new Set();
+      for (let i = 0; i < dateFiltered.length; i++) {
+        const v = dateFiltered[i];
+        const rawItems = Array.isArray(v.items) ? v.items : Array.isArray(v.cells) ? v.cells : [];
+        rawItems.forEach((c) => {
+          const evenRow = Number(c.row);
+          const empRow = Number(c.employee_row || c.row);
+          const col = Number(c.col || c.column);
+          if (empRow && col) allowedKeys.add(`${empRow}_${col}`);
+          if (evenRow && col) {
+            allowedKeys.add(`${evenRow}_${col}`);
+            allowedKeys.add(`${evenRow}_9`);
+          }
+        });
+      }
+      const filteredHighlights = {};
+      Object.keys(allHighlights).forEach((k) => {
+        if (allowedKeys.has(k)) filteredHighlights[k] = allHighlights[k];
+      });
+      this.app.applyWorkloadHighlights(filteredHighlights);
+    }
+
     _renderList() {
       const violations = (this.data && this.data.violations) || [];
-      const filtered = violations.filter((v) => {
+      const dateFiltered = violations.filter((v) => {
+        if (!this.fromDate && !this.toDate) return true;
+        const iso = this._getViolationIsoDate(v);
+        if (!iso) return false;
+        if (this.fromDate && iso < this.fromDate) return false;
+        if (this.toDate && iso > this.toDate) return false;
+        return true;
+      });
+
+      // Update summary counts & highlights for active date range
+      let redCount = 0;
+      let yellowCount = 0;
+      for (let i = 0; i < dateFiltered.length; i++) {
+        const v = dateFiltered[i];
+        const isCross = this._isCrossViolation(v);
+        if (isCross) redCount++;
+        if (v.is_overload === true || !isCross) yellowCount++;
+      }
+      const total = dateFiltered.length;
+      this.totalEl.textContent = total;
+      this.redEl.textContent = redCount;
+      this.yellowEl.textContent = yellowCount;
+      this.badgeEl.textContent = total;
+      this.badgeEl.classList.toggle("hidden", total === 0);
+
+      this._syncHighlightsForViolations(dateFiltered);
+
+      const filtered = dateFiltered.filter((v) => {
         if (this.filter === "all") return true;
-        const t = String(v.type || v.level || v.violation_type || v.alert_type || "").toLowerCase();
-        const isCross =
-          v.is_cross_province === true ||
-          t.includes("cross") ||
-          t.includes("province") ||
-          t.includes("red") ||
-          t.includes("tỉnh");
+        const isCross = this._isCrossViolation(v);
         return this.filter === "cross_province" ? isCross : !isCross || v.is_overload === true;
       });
 

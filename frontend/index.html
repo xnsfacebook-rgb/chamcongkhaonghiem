@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ISATS Chấm Công Web — Quản Lý Khảo Nghiệm</title>
-  <link rel="stylesheet" href="styles.css?v=3" />
+  <link rel="stylesheet" href="styles.css?v=4" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -232,6 +232,24 @@
             <button type="button" class="wl-btn" id="wl-btn-temp">📋 Xuất TempTable</button>
             <button type="button" class="wl-btn" id="wl-btn-violations">🚨 Xuất BaoCao_QuaTai</button>
             <button type="button" class="wl-btn wl-btn-ghost" id="wl-btn-clear">🧹 Xóa màu</button>
+          </div>
+
+          <div class="wl-date-filter">
+            <div class="wl-date-row">
+              <div class="wl-date-field">
+                <label for="wl-from-date">Từ ngày</label>
+                <input type="date" id="wl-from-date" />
+              </div>
+              <div class="wl-date-field">
+                <label for="wl-to-date">Đến ngày</label>
+                <input type="date" id="wl-to-date" />
+              </div>
+            </div>
+            <div class="wl-date-presets">
+              <button type="button" class="wl-preset-btn" id="wl-preset-month">Tháng này</button>
+              <button type="button" class="wl-preset-btn" id="wl-preset-kybc">Kỳ BC (21→20)</button>
+              <button type="button" class="wl-preset-btn wl-preset-clear" id="wl-date-clear">✕ Tất cả ngày</button>
+            </div>
           </div>
 
           <div class="wl-filter-bar">
@@ -487,9 +505,9 @@
   <!-- TOAST CONTAINER -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script src="api.js?v=3"></script>
-  <script src="grid.js?v=3"></script>
-  <script src="modals.js?v=3"></script>
-  <script src="app.js?v=3"></script>
+  <script src="api.js?v=4"></script>
+  <script src="grid.js?v=4"></script>
+  <script src="modals.js?v=4"></script>
+  <script src="app.js?v=4"></script>
 </body>
 </html>
